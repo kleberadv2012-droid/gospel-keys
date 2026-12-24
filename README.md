@@ -80,7 +80,7 @@ Em **Meus exercícios**, cole o link do YouTube ou Instagram e salve. O app **n�
 - **Cronômetro:** a contagem de 1 compasso e a pausa não gastam o tempo da tonalidade nem o da rotina, e não entram no tempo praticado.
 - **Troca automática de tonalidade:** segue o ciclo de quartas quando o tempo acaba. "Começar em" avança a cada tonalidade completa, para o próximo treino continuar de onde você parou.
 - **Troca manual (padrão nas escalas):** fica no mesmo tom, em voltas emendadas, até você tocar em "Ir para…". Cada volta refaz a progressão 1, 2 e 4. O BPM sobe com 3 repetições limpas ou, sem teclado MIDI, 4 BPM por volta (dá para desligar em "Velocidade"). O tom seguinte começa no BPM inicial ou no seu melhor.
-- **Som:** o app só emite o clique do metrônomo e o aviso dos 5 segundos finais. Nenhuma nota.
+- **Som:** o app só emite o clique do metrônomo, que bate 1, 2 ou 4 vezes por tempo conforme a figura (o 1 do compasso é o mais agudo; as subdivisões, mais graves e baixas), e o aviso dos 5 segundos finais. Nenhuma nota.
 - **Latência:** o horário da nota é comparado com o clique que saiu do alto-falante, usando a latência que o Chrome informa.
 
 Os 51 exercícios de fábrica cabem em 61 teclas (C2 a C7).

@@ -12,7 +12,7 @@ import * as Tone from 'tone'
 
 let ctx: AudioContext | null = null
 let clickGain: Tone.Gain
-let buffers: { hi: AudioBuffer; lo: AudioBuffer; warn: AudioBuffer }
+let buffers: { hi: AudioBuffer; lo: AudioBuffer; sub: AudioBuffer; warn: AudioBuffer }
 let latencyMs = 0
 let clickVolume = 0.7
 const scheduled = new Set<Tone.ToneBufferSource>()
@@ -46,7 +46,7 @@ export async function startAudio() {
 
     // Sem limiter/compressor na saída: ele atrasa o som ~6 ms e falsearia a correção.
     clickGain = new Tone.Gain(clickVolume).toDestination()
-    buffers = { hi: blip(1760, 0.08, 70, 0.4), lo: blip(1175, 0.07, 80, 0.3), warn: blip(2637, 0.3, 14) }
+    buffers = { hi: blip(1760, 0.08, 70, 0.4), lo: blip(1175, 0.07, 80, 0.3), sub: blip(880, 0.035, 130, 0.3), warn: blip(2637, 0.3, 14) }
   }
   await ctx.resume()
 }
@@ -93,7 +93,8 @@ function playBuffer(buf: AudioBuffer, time: number, gain: number) {
 }
 
 export const sessionOut = {
-  click: (time: number, accent: boolean) => playBuffer(accent ? buffers.hi : buffers.lo, time, accent ? 1 : 0.65),
+  click: (time: number, accent: boolean, sub: boolean) =>
+    sub ? playBuffer(buffers.sub, time, 0.45) : playBuffer(accent ? buffers.hi : buffers.lo, time, accent ? 1 : 0.65),
   warn: (time: number) => playBuffer(buffers.warn, time, 0.5),
   cancel() {
     for (const s of scheduled) { try { s.stop(now()) } catch { /* ainda não iniciou */ } }

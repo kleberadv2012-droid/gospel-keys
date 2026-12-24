@@ -4,6 +4,7 @@ import { SessionEngine, type EngineOptions, type PlanItem } from './session'
 
 let t = 0
 let clicks: { time: number; accent: boolean }[]
+let subs: number[]
 let warns: number[]
 let best: Record<string, number>
 let practice: Record<string, number>
@@ -16,14 +17,14 @@ function make(plan: PlanItem[], opts: Partial<EngineOptions> = {}, bpm = 120) {
   return new SessionEngine(plan, { listen: true, toleranceMs: 60, restSeconds: 0, ...opts }, {
     now: () => t + 0.03, // 30 ms de latência de saída
     heard: () => t,
-    out: { click: (time, accent) => clicks.push({ time, accent }), warn: (x) => warns.push(x), cancel() {} },
+    out: { click: (time, accent, sub) => sub ? subs.push(time) : clicks.push({ time, accent }), warn: (x) => warns.push(x), cancel() {} },
     startBpm: (id, k) => best[`${id}:${k}`] ?? bpm,
     onBest: (id, k, b) => { best[`${id}:${k}`] = Math.max(b, best[`${id}:${k}`] ?? 0) },
     onPractice: (id, s) => { practice[id] = (practice[id] ?? 0) + s },
     onKeyDone: (_, k) => keysDone.push(k),
   })
 }
-beforeEach(() => { t = 0; clicks = []; warns = []; best = {}; practice = {}; keysDone = [] })
+beforeEach(() => { t = 0; clicks = []; subs = []; warns = []; best = {}; practice = {}; keysDone = [] })
 
 /** Avança o relógio; o robô toca o que se espera com o atraso `off(s)`. null = não toca. */
 function run(e: SessionEngine, until: number, off: number | null = 0) {
@@ -154,6 +155,27 @@ describe('SessionEngine', () => {
     e.skip()
     expect(e.snapshot()).toMatchObject({ key: 8, bpm: 70, round: 1, phase: 'countin', nextKey: 1 })
     expect(keysDone).toEqual([8])
+  })
+  it('o metrônomo bate na figura das notas, na contagem só o tempo, e muda junto com ela', () => {
+    for (const figure of [1, 2, 4] as const) for (const id of ['run-blues', EX, 'imp-livre-251']) {
+      t = 0; clicks = []; subs = []
+      const e = make([item({ exerciseId: id, figure, manual: true })], { listen: false }, 60); e.start()
+      run(e, 30, null)
+      const start = clicks[4].time
+      expect(subs.every((x) => x > start), id).toBe(true)
+      const all = [...clicks.slice(4).map((c) => c.time), ...subs].sort((a, b) => a - b)
+      all.slice(1).forEach((x, i) => expect(x - all[i]).toBeCloseTo(1 / figure, 6))
+      expect(clicks.slice(4).every((c, i) => c.accent === (i % 4 === 0))).toBe(true)
+    }
+    t = 0; clicks = []; subs = []
+    const e = make([item({ exerciseId: 'run-blues', figure: 1, manual: true })], { listen: false }, 60); e.start()
+    run(e, 6.3, null)
+    expect(subs).toEqual([])
+    e.setFigure(4); run(e, 10, null)
+    expect(subs.length).toBeGreaterThan(8)
+    const n = subs.length
+    e.setFigure(1); run(e, 14, null)
+    expect(subs.length - n).toBeLessThanOrEqual(3)
   })
   it('troca manual: volta curta ainda passa por 1, 2 e 4; sem `raise` o BPM fica', () => {
     const e = make([item({ exerciseId: 'modo-dorico', figure: 0, manual: true, secondsPerKey: 30 })], { listen: false }, 60); e.start()

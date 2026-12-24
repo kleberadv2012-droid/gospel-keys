@@ -50,7 +50,8 @@ export interface EngineOptions {
 }
 
 export interface AudioOut {
-  click(time: number, accent: boolean): void
+  /** `sub`: subdivisão da figura, entre um tempo e outro. */
+  click(time: number, accent: boolean, sub: boolean): void
   warn(time: number): void
   cancel(): void
 }
@@ -103,7 +104,7 @@ interface Segment {
   closed: boolean
 }
 type Cue = { time: number } & (
-  | { kind: 'click'; accent: boolean }
+  | { kind: 'click'; accent: boolean; sub?: boolean }
   | { kind: 'warn' }
 )
 
@@ -372,7 +373,11 @@ export class SessionEngine {
     seg.nextRep = end
 
     for (let b = 0; b < ex.beats; b++) {
-      if (inside(at(b))) this.cues.push({ kind: 'click', time: at(b), accent: b % BEATS_PER_BAR === 0 })
+      // O metrônomo bate na mesma figura das notas; o tempo continua mais forte que as subdivisões.
+      for (let k = 0; k < (figure ?? 1); k++) {
+        const time = at(b + k / (figure ?? 1))
+        if (inside(time)) this.cues.push({ kind: 'click', time, accent: !k && b % BEATS_PER_BAR === 0, sub: k > 0 })
+      }
     }
   }
 
@@ -417,7 +422,7 @@ export class SessionEngine {
       if (q.time > now + CUE_AHEAD) { keep.push(q); continue }
       if (q.time < now - 0.05) continue // travou demais: melhor omitir que tocar fora do tempo
       const t = Math.max(q.time, now)
-      if (q.kind === 'click') this.deps.out.click(t, q.accent)
+      if (q.kind === 'click') this.deps.out.click(t, q.accent, !!q.sub)
       else this.deps.out.warn(t)
     }
     this.cues = keep
