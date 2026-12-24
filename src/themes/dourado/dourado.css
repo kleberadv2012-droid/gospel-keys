@@ -1,0 +1,70 @@
+/* Tema preto e dourado. No teclado: dourado = mão esquerda, grafite = mão direita.
+   "Fora do tempo" é azul porque âmbar se confundiria com o dourado. */
+:root {
+  color-scheme: light dark;
+  --gold-light: #f3dba0; --gold: #c79a42; --gold-deep: #8a5f1f;
+  --silver: #abadaf; --graphite: #6b6d6f; --black: #0a0a0a;
+  --bg: #faf7f1; --panel: #fff; --ink: #211d17; --muted: #5b5347; --line: #e3dac6;
+  --robe: var(--gold); --robe-dark: #b3872f;
+  --left: var(--gold); --right: var(--graphite); --left-text: var(--gold-deep); --right-text: #55575a;
+  --ok: #2f6b3a; --timing: #2c5f8a; --wrong: #a3281c; --zone: #cfe3d2; --tint: #f7efdd; --focus: var(--gold-deep);
+  --display: "Cormorant Garamond", Georgia, serif; --ui: "Archivo", system-ui, sans-serif; --text: "EB Garamond", Georgia, serif;
+  font: 500 14.5px/1.45 var(--ui);
+}
+.verdict.early, .verdict.late { color: var(--timing); }
+h1, h2, .hint, .title p, .setting p { font-variant-numeric: lining-nums; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #100e0b; --panel: #1b1813; --ink: #f1ead9; --muted: #c6bba4; --line: #3a3324;
+    --robe-dark: #d9ad57; --left-text: var(--gold-light); --right-text: #c9cbcd; --right: #8a8c8f;
+    --ok: #3f8a4d; --timing: #4483b6; --wrong: #c8483a; --zone: #24402a; --tint: #2a2417; --focus: var(--gold-light);
+  }
+  .verdict.ok { color: #86c993; } .verdict.early, .verdict.late { color: #8fc0e8; }
+  .verdict.wrong, .error, .timer.ending .huge { color: #f0998c; }
+}
+h1 { font: italic 600 2.05rem/1.1 var(--display); }
+h2 { font: italic 600 1.45rem/1.2 var(--display); }
+:focus-visible { outline-color: var(--focus); }
+.hint, .title p, .setting p { font: 400 1.12rem/1.45 var(--text); }
+button.primary, button.primary:hover:not(:disabled) { color: #211d17; }
+
+/* faixa preta com filete dourado */
+.top { background: var(--black); border-bottom: 3px solid var(--gold); padding: .7rem 1.25rem; }
+.top .brand { font: italic 600 1.75rem/1.2 var(--display); color: var(--gold-light); }
+.top nav button { color: #f4f1e8; border-radius: 0; border-bottom: 2px solid transparent; padding: .45rem .2rem; margin: 0 .6rem; }
+.top nav button[aria-current] { background: none; color: var(--gold-light); border-bottom-color: var(--gold); }
+.top :focus-visible { outline-color: var(--gold-light); }
+.dot { background: var(--gold); }
+
+.menu h2 { font: 600 .74rem/1.3 var(--ui); letter-spacing: .1em; text-transform: uppercase; color: var(--left-text); }
+.menu button[aria-pressed=true] { border-color: var(--gold); }
+.panel, .routine, .summary, table { border: 1px solid var(--line); border-radius: 10px; }
+table { border-collapse: separate; border-spacing: 0; overflow: hidden; }
+th, td { border-top: 1px solid var(--line); } thead th { border-top: 0; } tbody tr + tr, thead + tbody, tbody + tbody { border-top: 0; }
+thead th { background: var(--black); color: #f4f1e8; }
+.group th, .group td { color: var(--left-text); } .none { color: var(--muted); }
+.huge { font: 700 3rem/1.1 var(--ui); font-variant-numeric: tabular-nums; }
+.key-cell .huge { color: var(--left-text); }
+.beats i.first, .timer .bar-track i { background: var(--gold); }
+.timer.ending .bar-track i { background: var(--wrong); }
+.routine-bar .total, .total-time, .verdict, .counts dd, .mean b { font-family: var(--ui); }
+.routine-bar .total, .total-time { color: var(--left-text); }
+.labels span { font: 600 .98rem var(--ui); }
+
+.lane-name.L, .block.L { color: var(--left-text); } .lane-name.R, .block.R { color: var(--right-text); }
+.block.pending.target.L { color: #211d17; }
+.block.ok, .block.early, .block.late, .block.miss { color: #fff; }
+.grid.bar { background: var(--gold); }
+
+.keyboard { background: var(--black); border-color: var(--black); border-radius: 6px; box-shadow: 0 -3px 0 var(--gold); margin-top: 3px; }
+.key.black { background: #1a1815; } .key b { font-family: var(--ui); } .key small { color: #6b6353; }
+.key.exp-L { background: var(--gold); } .key.exp-L b { color: #211d17; }
+.key.white.exp-R { background: #6b6d6f; }
+.key.black.exp-R { background: #c4c6c8; } .key.black.exp-R b { color: #211d17; }
+.key.white.hit-free { background: #d9cdb4; } .key.black.hit-free { background: #8f8570; } .key.hit-free small { color: #211d17; }
+.key.white.hit-ok, .key.black.hit-ok { background: #2f7a3e; } .key.white.hit-early, .key.white.hit-late, .key.black.hit-early, .key.black.hit-late { background: #2f6fa6; }
+.key.white.hit-wrong, .key.black.hit-wrong { background: #b52a1c; } .key[class*=hit-]:not(.hit-free) b { color: #fff; }
+.meter { border: 1px solid var(--line); } .meter .zone { background: var(--zone); }
+.steps li.on { background: var(--tint); }
+.error { color: var(--wrong); }
+.cards h3, .bpm-row button, .sequence b, .sequence em { font-family: var(--ui); font-style: normal; }

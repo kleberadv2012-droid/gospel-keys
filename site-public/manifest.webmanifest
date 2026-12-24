@@ -1,0 +1,10 @@
+{
+  "name": "Gospel Keys", "short_name": "Gospel Keys", "lang": "pt-BR",
+  "description": "Exercícios técnicos de teclado gospel com correção por MIDI.",
+  "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#e6eaee", "theme_color": "#7a1f3d",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
