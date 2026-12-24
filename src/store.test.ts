@@ -34,9 +34,21 @@ describe('armazenamento', () => {
     expect(s.startBpmFor(s.getData(), 'run-blues', 5)).toBe(96)
     mem.clear()
   })
+  it('troca de tom: manual nas escalas, automática no resto; a antiga "tonalidade fixa" vira manual', async () => {
+    mem.set('gospel-keys:v1', '{"exercises":{"run-blues":{"bpm":88,"secondsPerKey":60,"cycle":true,"key":5},"251-rootless-a":{"bpm":60,"cycle":false,"key":3}}}')
+    const s = await open()
+    const d = s.getData()
+    expect(s.configOf(d, 'run-blues')).toMatchObject({ manual: true, bpm: 88, key: 5 })
+    expect(s.configOf(d, 'modo-dorico').manual).toBe(true)
+    expect(s.configOf(d, '251-rootless-a')).toMatchObject({ manual: true, key: 3 })
+    expect(s.configOf(d, '251-rootless-b').manual).toBe(false)
+    s.updateExercise('run-blues', { manual: false })
+    expect(s.configOf(s.getData(), 'run-blues').manual).toBe(false)
+    mem.clear()
+  })
   it('rotina: exercício repetido continua o ciclo', async () => {
     const s = await open()
-    s.updateRoutine([{ id: '1', exerciseId: 'run-blues', minutes: 3 }, { id: '2', exerciseId: 'run-blues', minutes: 2 }])
+    s.updateRoutine([{ id: '1', exerciseId: 'run-65321', minutes: 3 }, { id: '2', exerciseId: 'run-65321', minutes: 2 }])
     expect(s.routinePlan(s.getData()).map((p) => [p.key, p.totalSeconds])).toEqual([[0, 180], [3, 120]])
   })
   it('backup: leva os dados, fica com o maior valor e não duplica', async () => {

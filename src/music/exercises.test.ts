@@ -49,13 +49,19 @@ describe('conteúdo em C', () => {
   })
   it('toda escala sobe e desce duas oitavas completas, em todos os tons', () => {
     const scales = EXERCISES.filter((e) => e.formula.includes('subindo e descendo'))
-    expect(scales).toHaveLength(10)
+    expect(scales).toHaveLength(11)
+    expect(scales.every((e) => e.scale)).toBe(true)
     for (const e of scales) for (let k = 0; k < 12; k++) {
       const m = buildExercise(e.id, k).steps.map((s) => s.notes[0].midi)
       const top = (m.length - 1) / 2
       expect([m[0] % 12, m[top] - m[0], m[m.length - 1]], e.id).toEqual([k, 24, m[0]])
       expect(m.slice(top).reverse()).toEqual(m.slice(0, top + 1))
     }
+  })
+  it('blues maior', () => {
+    const names = (k: number) => buildExercise('run-blues-major', k).steps.slice(0, 13).map((s) => s.label).join(' ')
+    expect(names(0)).toBe('C D D# E G A C D D# E G A C')
+    for (let k = 0; k < 12; k++) expect(buildExercise('run-blues-major', k).steps.slice(0, 7).map((s, _, a) => s.notes[0].midi - a[0].notes[0].midi)).toEqual([0, 2, 3, 4, 7, 9, 12])
   })
   it('runs', () => {
     expect(names('run-blues', 0).slice(0, 9).join(' ')).toBe('C Eb F Gb G Bb C Eb F')

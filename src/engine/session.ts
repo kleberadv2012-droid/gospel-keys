@@ -18,6 +18,8 @@ export const BEATS_PER_BAR = 4
 export const CLEAN_REPS_TO_ADVANCE = 3
 export const BPM_STEP = 4
 export const MAX_BPM = 260
+/** Troca manual no treino livre: o tom só acaba quando o músico manda (11 dias). */
+const NO_LIMIT = 1e6
 
 export type NoteState = 'pending' | 'ok' | 'early' | 'late' | 'miss'
 export type Verdict = 'ok' | 'early' | 'late' | 'wrong' | 'free'
@@ -26,7 +28,13 @@ export type Phase = 'idle' | 'countin' | 'play' | 'rest' | 'paused' | 'done'
 export interface PlanItem {
   exerciseId: string
   secondsPerKey: number
-  cycle: boolean
+  /**
+   * Troca de tom manual: fica no mesmo tom, em voltas de `secondsPerKey` emendadas no fim da frase,
+   * até skip(). Cada volta recomeça a progressão das figuras.
+   */
+  manual?: boolean
+  /** Na troca manual sem correção, sobe o BPM a cada volta. */
+  raise?: boolean
   key: number
   /** Notas por tempo; 0 = progressão 1, 2, 4. Sem valor: como foi escrito. */
   figure?: FigureMode
@@ -67,6 +75,8 @@ interface Rep {
   partial: boolean
   open: boolean
   figure?: Figure
+  round: number
+  roundStart: number
   wrong: number
   done: boolean
 }
@@ -84,10 +94,12 @@ interface Segment {
   nextRep: number
   reps: Rep[]
   mode?: FigureMode
-  /** Progressão: etapa atual, repetições nela, e tempo do tom gasto antes deste trecho. */
+  /** Progressão: etapa atual e repetições nela. */
   stage: number
   stageReps: number
-  offset: number
+  /** Início (já descontadas as pausas) da volta: o tom inteiro, ou uma das voltas da troca manual. */
+  roundStart: number
+  round: number
   closed: boolean
 }
 type Cue = { time: number } & (
@@ -108,6 +120,8 @@ export interface Snapshot {
   figure?: Figure
   streak: number
   beat: number
+  /** Volta atual na troca manual; 0 = troca automática. */
+  round: number
   secondsLeft: number
   segmentSeconds: number
   restLeft: number
@@ -189,7 +203,7 @@ export class SessionEngine {
     } else {
       const used = seg.usedBefore + (seg.playEnd - seg.playStart - left)
       const next = this.makeSegment(seg.itemIdx, seg.key, t0, left, used, seg.full, seg.bpm)
-      Object.assign(next, { mode: seg.mode, stage: seg.stage, stageReps: seg.stageReps, offset: seg.offset + (seg.playEnd - seg.playStart - left) })
+      Object.assign(next, { mode: seg.mode, stage: seg.stage, stageReps: seg.stageReps, round: seg.round, roundStart: next.playStart - (seg.playEnd - left - seg.roundStart) })
       this.segs = [next]
     }
     this.tick()
@@ -213,7 +227,11 @@ export class SessionEngine {
     this.lastHeard = h
     this.cues = []
     this.deps.out.cancel()
-    this.beginNextOrFinish({ ...seg, playEnd: seg.playStart + played }, this.deps.now() + 0.15)
+    const cut = { ...seg, playEnd: seg.playStart + played }
+    const n = this.nextSpec(cut)
+    // Na troca manual, o próximo treino continua no tom que o músico escolheu.
+    if (this.plan[seg.itemIdx].manual && n?.itemIdx === seg.itemIdx) this.deps.onKeyDone(this.plan[seg.itemIdx].exerciseId, n.key)
+    this.beginNextOrFinish(cut, this.deps.now() + 0.15)
     this.tick()
   }
 
@@ -226,9 +244,9 @@ export class SessionEngine {
   /** Troca a figura já no próximo tempo. A progressão recomeça em 1 por tempo, no tempo que resta. */
   setFigure(mode: FigureMode) {
     for (const it of this.plan) if (it.exerciseId === this.plan[(this.paused?.seg ?? this.currentSeg(this.deps.heard())).itemIdx].exerciseId) it.figure = mode
-    const apply = (seg: Segment, played: number) => { seg.mode = mode; seg.stage = 0; seg.stageReps = 0; seg.offset = -played }
-    if (this.paused) { apply(this.paused.seg, this.paused.seg.playEnd - this.paused.seg.playStart - this.paused.left); this.paused.seg.streak = 0; return }
-    if (this.running) this.restart((seg, cut) => apply(seg, cut - seg.playStart))
+    const apply = (seg: Segment, at: number) => { seg.mode = mode; seg.stage = 0; seg.stageReps = 0; seg.roundStart = at }
+    if (this.paused) { apply(this.paused.seg, this.paused.seg.playEnd - this.paused.left); this.paused.seg.streak = 0; return }
+    if (this.running) this.restart((seg, cut) => apply(seg, cut))
   }
 
   private restart(change: (seg: Segment, cut: number) => void) {
@@ -259,13 +277,18 @@ export class SessionEngine {
 
   private beginItem(idx: number, t0: number) {
     const it = this.plan[idx]
-    const secs = Math.min(it.secondsPerKey, it.totalSeconds ?? Infinity)
-    this.segs = [this.makeSegment(idx, it.key, t0, secs, 0, secs >= it.secondsPerKey)]
+    this.segs = [this.makeSegment(idx, it.key, t0, ...this.span(it, it.totalSeconds ?? NO_LIMIT, 0))]
+  }
+
+  /** Duração do trecho, tempo já usado do item, e se o tom terá o tempo cheio. */
+  private span(it: PlanItem, left: number, used: number): [number, number, boolean] {
+    const secs = it.manual ? left : Math.min(it.secondsPerKey, left)
+    return [secs, used, !it.manual && secs >= it.secondsPerKey]
   }
 
   private beginNextOrFinish(seg: Segment, t0: number) {
     const n = this.nextSpec(seg)
-    if (n) this.segs = [this.makeSegment(n.itemIdx, n.key, t0, n.secs, n.usedBefore, n.full)]
+    if (n) this.segs = [this.makeSegment(n.itemIdx, n.key, t0, ...n.span)]
     else this.finish()
   }
 
@@ -282,29 +305,47 @@ export class SessionEngine {
     const playEnd = playStart + secs
     for (let i = 0; i < BEATS_PER_BAR; i++) this.cues.push({ kind: 'click', time: t0 + i * beat, accent: i === 0 })
     for (let s = 5; s >= 1; s--) if (secs > s) this.cues.push({ kind: 'warn', time: playEnd - s })
-    return { itemIdx, key, t0, playStart, playEnd, usedBefore, full, bpm: b, streak: 0, nextRep: playStart, reps: [], mode: this.plan[itemIdx].figure, stage: 0, stageReps: 0, offset: 0, closed: false }
+    return { itemIdx, key, t0, playStart, playEnd, usedBefore, full, bpm: b, streak: 0, nextRep: playStart, reps: [], mode: this.plan[itemIdx].figure, stage: 0, stageReps: 0, roundStart: playStart, round: 1, closed: false }
   }
 
   private nextSpec(seg: Segment) {
     const it = this.plan[seg.itemIdx]
     const used = seg.usedBefore + seg.playEnd - seg.playStart
     if (it.totalSeconds === null || used < it.totalSeconds - 0.5) {
-      const left = it.totalSeconds === null ? Infinity : it.totalSeconds - used
-      const secs = Math.min(it.secondsPerKey, left)
-      return { itemIdx: seg.itemIdx, key: it.cycle ? nextInCircle(seg.key) : seg.key, secs, usedBefore: used, full: secs >= it.secondsPerKey }
+      const left = it.totalSeconds === null ? NO_LIMIT : it.totalSeconds - used
+      return { itemIdx: seg.itemIdx, key: nextInCircle(seg.key), span: this.span(it, left, used) }
     }
     const nx = this.plan[seg.itemIdx + 1]
     if (!nx) return null
-    const secs = Math.min(nx.secondsPerKey, nx.totalSeconds ?? Infinity)
-    return { itemIdx: seg.itemIdx + 1, key: nx.key, secs, usedBefore: 0, full: secs >= nx.secondsPerKey }
+    return { itemIdx: seg.itemIdx + 1, key: nx.key, span: this.span(nx, nx.totalSeconds ?? NO_LIMIT, 0) }
   }
 
-  /** Figura da próxima repetição. A progressão divide o tempo do tom em três, sem cortar nem pular etapas. */
+  private repSeconds(seg: Segment, f?: Figure) {
+    return (buildExercise(this.plan[seg.itemIdx].exerciseId, seg.key, f).beats * 60) / seg.bpm
+  }
+
+  /** Troca manual: no fim da frase mais próximo do tempo da volta, começa outra no mesmo tom. */
+  private nextRound(seg: Segment) {
+    const it = this.plan[seg.itemIdx]
+    if (!it.manual || (seg.mode === 0 && (seg.stage < 2 || !seg.stageReps))) return
+    const f = seg.mode === 0 ? FIGURES[seg.stage] : seg.mode
+    if (seg.nextRep <= seg.roundStart + EPS || seg.nextRep - seg.roundStart + this.repSeconds(seg, f) / 2 < it.secondsPerKey - EPS) return
+    seg.round++
+    seg.roundStart = seg.nextRep
+    seg.stage = 0
+    seg.stageReps = 0
+    if (it.raise && !this.opts.listen && !this.isOpen(seg) && seg.bpm < MAX_BPM) {
+      seg.bpm = Math.min(MAX_BPM, seg.bpm + BPM_STEP)
+      this.bpmUps++
+    }
+  }
+
+  /** Figura da próxima repetição. A progressão divide o tempo da volta em três, sem cortar nem pular etapas. */
   private nextFigure(seg: Segment): Figure | undefined {
     if (seg.mode !== 0) return seg.mode
-    const length = (f: Figure) => (buildExercise(this.plan[seg.itemIdx].exerciseId, seg.key, f).beats * 60) / seg.bpm
-    const total = seg.offset + seg.playEnd - seg.playStart
-    const middle = seg.offset + seg.nextRep - seg.playStart + length(FIGURES[seg.stage]) / 2
+    const it = this.plan[seg.itemIdx]
+    const total = it.manual ? it.secondsPerKey : seg.playEnd - seg.roundStart
+    const middle = seg.nextRep - seg.roundStart + this.repSeconds(seg, FIGURES[seg.stage]) / 2
     if (seg.stage < 2 && seg.stageReps > 0 && middle >= (total * (seg.stage + 1)) / 3 - EPS) {
       seg.stage++
       seg.stageReps = 0
@@ -316,6 +357,7 @@ export class SessionEngine {
   private isOpen(seg: { itemIdx: number }) { return !!exerciseById(this.plan[seg.itemIdx].exerciseId)?.open }
 
   private makeRep(seg: Segment) {
+    this.nextRound(seg)
     const figure = this.nextFigure(seg)
     const ex = buildExercise(this.plan[seg.itemIdx].exerciseId, seg.key, figure)
     const beat = 60 / seg.bpm
@@ -326,7 +368,7 @@ export class SessionEngine {
     const steps = ex.steps
       .filter((s) => inside(at(s.beat)))
       .map((s) => ({ time: at(s.beat), notes: s.notes.map((n): JudgedNote => ({ ...n, time: at(s.beat), state: 'pending' })) }))
-    seg.reps.push({ start, end, bpm: seg.bpm, steps, partial: steps.length < ex.steps.length, open: this.isOpen(seg), figure, wrong: 0, done: false })
+    seg.reps.push({ start, end, bpm: seg.bpm, steps, partial: steps.length < ex.steps.length, open: this.isOpen(seg), figure, round: seg.round, roundStart: seg.roundStart, wrong: 0, done: false })
     seg.nextRep = end
 
     for (let b = 0; b < ex.beats; b++) {
@@ -355,7 +397,7 @@ export class SessionEngine {
         const t0 = seg.playEnd + this.opts.restSeconds
         const n = this.nextSpec(seg)
         if (!n || t0 > horizon) break
-        this.segs.push(this.makeSegment(n.itemIdx, n.key, t0, n.secs, n.usedBefore, n.full))
+        this.segs.push(this.makeSegment(n.itemIdx, n.key, t0, ...n.span))
       }
     }
 
@@ -394,7 +436,7 @@ export class SessionEngine {
     if (s.closed) return
     s.closed = true
     const it = this.plan[s.itemIdx]
-    if (s.full && it.cycle) this.deps.onKeyDone(it.exerciseId, nextInCircle(s.key))
+    if (s.full) this.deps.onKeyDone(it.exerciseId, nextInCircle(s.key))
   }
 
   /** Janela em que uma nota ainda pode ser associada a uma nota esperada. */
@@ -502,7 +544,7 @@ export class SessionEngine {
   snapshot(): Snapshot {
     const heard = this.deps.heard()
     const seg = this.paused?.seg ?? this.currentSeg(heard)
-    const nx = this.nextSpec(seg)
+    const manual = this.plan[seg.itemIdx].manual
     const phase: Phase =
       this.finished ? 'done'
       : !this.running ? 'idle'
@@ -511,15 +553,21 @@ export class SessionEngine {
       : heard < seg.playEnd ? 'play' : 'rest'
 
     const secs = seg.playEnd - seg.playStart
-    const secondsLeft = phase === 'done' ? 0
+    const left = phase === 'done' ? 0
       : this.paused ? this.paused.left
       : Math.min(secs, Math.max(0, seg.playEnd - heard))
-    const played = secs - secondsLeft
+    const played = secs - left
+    // Na troca manual o próximo tom é o que virá se o músico pular agora.
+    const nx = this.nextSpec(manual && phase !== 'rest' ? { ...seg, playEnd: seg.playStart + played } : seg)
+    // A próxima volta é montada um pouco antes de soar: até lá, a tela mostra a atual.
+    const rep = phase === 'play' ? seg.reps.find((r) => heard >= r.start && heard < r.end) ?? null : null
+    const ending = rep && rep.round < seg.round ? rep : null
+    const segmentSeconds = manual ? Math.min(this.plan[seg.itemIdx].secondsPerKey, secs) : secs
+    const secondsLeft = manual ? Math.max(0, Math.min(left, segmentSeconds, segmentSeconds - (seg.playStart + played - (ending ?? seg).roundStart))) : left
 
     // Na pausa entre tonalidades a tela já mostra a próxima.
     const show = phase === 'rest' && nx ? nx : seg
     const exerciseId = this.plan[show.itemIdx].exerciseId
-    const rep = phase === 'play' ? seg.reps.find((r) => heard >= r.start && heard < r.end) ?? null : null
     const first = (m?: FigureMode) => (m === 0 ? 1 : m)
     const figure = rep ? rep.figure
       : show !== seg ? first(this.plan[show.itemIdx].figure)
@@ -556,8 +604,8 @@ export class SessionEngine {
       phase, exerciseId, key: show.key,
       nextKey: nx?.key ?? null,
       nextExerciseId: nx ? this.plan[nx.itemIdx].exerciseId : null,
-      bpm: phase === 'rest' && nx ? this.deps.startBpm(exerciseId, show.key) : follow ? seg.bpm : rep?.bpm ?? seg.bpm,
-      figure, streak: seg.streak, beat, secondsLeft, segmentSeconds: secs,
+      bpm: phase === 'rest' && nx ? this.deps.startBpm(exerciseId, show.key) : follow ? (ending ?? seg).bpm : rep?.bpm ?? seg.bpm,
+      figure, streak: seg.streak, beat, round: manual ? (ending ?? seg).round : 0, secondsLeft, segmentSeconds,
       restLeft: phase === 'rest' && nx ? Math.max(0, seg.playEnd + this.opts.restSeconds - heard) : 0,
       stepStates, targetStep, expected,
       rep: rep ? { start: rep.start, end: rep.end } : null,

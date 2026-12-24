@@ -10,7 +10,7 @@ let practice: Record<string, number>
 let keysDone: number[]
 
 const EX = '251-rootless-a'
-const item = (o: Partial<PlanItem> = {}): PlanItem => ({ exerciseId: EX, secondsPerKey: 60, cycle: true, key: 0, totalSeconds: null, ...o })
+const item = (o: Partial<PlanItem> = {}): PlanItem => ({ exerciseId: EX, secondsPerKey: 60, key: 0, totalSeconds: null, ...o })
 
 function make(plan: PlanItem[], opts: Partial<EngineOptions> = {}, bpm = 120) {
   return new SessionEngine(plan, { listen: true, toleranceMs: 60, restSeconds: 0, ...opts }, {
@@ -131,11 +131,61 @@ describe('SessionEngine', () => {
     expect(seen).toEqual([0, 5, 10, 3, 8, 1, 6, 11, 4, 9, 2, 7])
   })
 
-  it('tonalidade fixa repete a mesma tonalidade', () => {
-    const e = make([item({ secondsPerKey: 30, cycle: false, key: 3 })]); e.start()
-    run(e, 40, null)
-    expect(e.snapshot().key).toBe(3)
+  it('troca manual: mesma tonalidade em voltas 1-2-4, sem nova contagem, +4 BPM por volta sem MIDI', () => {
+    const e = make([item({ exerciseId: 'modo-dorico', figure: 0, manual: true, raise: true, key: 3 })], { listen: false }, 70); e.start()
+    const seen: string[] = []
+    while (t < 200) {
+      run(e, t + 0.05, null)
+      const s = e.snapshot()
+      const v = `${s.round}:${s.figure}:${s.bpm}`
+      if (s.rep && t - s.rep.start > 0.5 && seen.at(-1) !== v) seen.push(v)
+      if (t > 4) expect(s.phase).toBe('play')
+      expect(s.key).toBe(3)
+      expect(s.secondsLeft).toBeLessThanOrEqual(60)
+    }
+    expect(seen.slice(0, 7)).toEqual(['1:1:70', '1:2:70', '1:4:70', '2:1:74', '2:2:74', '2:4:74', '3:1:78'])
+    // Clique sem buraco nem sobreposição na emenda das voltas.
+    const gaps = clicks.slice(1).map((c, i) => c.time - clicks[i].time)
+    expect(Math.max(...gaps)).toBeLessThan(60 / 70 + 0.01)
+    expect(Math.min(...gaps)).toBeGreaterThan(60 / 90)
+    expect(warns).toEqual([])
+    expect(practice['modo-dorico']).toBeCloseTo(t - 0.18 - 4 * 60 / 70, 0)
     expect(keysDone).toEqual([])
+    e.skip()
+    expect(e.snapshot()).toMatchObject({ key: 8, bpm: 70, round: 1, phase: 'countin', nextKey: 1 })
+    expect(keysDone).toEqual([8])
+  })
+  it('troca manual: volta curta ainda passa por 1, 2 e 4; sem `raise` o BPM fica', () => {
+    const e = make([item({ exerciseId: 'modo-dorico', figure: 0, manual: true, secondsPerKey: 30 })], { listen: false }, 60); e.start()
+    const seen: string[] = []
+    while (t < 120) { run(e, t + 0.05, null); const s = e.snapshot(); const v = `${s.round}:${s.figure}`; if (s.rep && t - s.rep.start > 0.5 && seen.at(-1) !== v) seen.push(v) }
+    expect(seen.slice(0, 5)).toEqual(['1:1', '1:2', '1:4', '2:1', '2:2'])
+    expect(e.snapshot().bpm).toBe(60)
+  })
+  it('troca manual com MIDI: o BPM sobe só com repetições limpas, sem sair do tom', () => {
+    const e = make([item({ manual: true, raise: true, secondsPerKey: 30 })]); e.start()
+    run(e, 100)
+    expect(e.snapshot().bpm).toBeGreaterThan(140)
+    expect(e.snapshot().stats).toMatchObject({ wrong: 0, miss: 0 })
+    t = 0; best = {}
+    const f = make([item({ manual: true, raise: true, secondsPerKey: 30 })]); f.start()
+    run(f, 100, null)
+    expect(f.snapshot()).toMatchObject({ key: 0, bpm: 120 })
+    expect(f.snapshot().round).toBeGreaterThan(2)
+  })
+  it('troca manual: pausar mantém volta e tempo; na rotina acaba no tempo do item', () => {
+    const e = make([item({ exerciseId: 'modo-dorico', figure: 0, manual: true, raise: true, totalSeconds: 150 }), item()], { listen: false }, 70); e.start()
+    run(e, 72, null)
+    const a = e.snapshot()
+    expect(a.round).toBe(2)
+    e.pause(); t += 30; e.resume(); run(e, t + 4, null)
+    const b = e.snapshot()
+    expect(b).toMatchObject({ round: 2, bpm: a.bpm, figure: a.figure, key: 0 })
+    expect(Math.abs(b.secondsLeft - a.secondsLeft)).toBeLessThan(1.5)
+    expect(Math.abs(b.itemLeft! - a.itemLeft!)).toBeLessThan(1.5)
+    run(e, t + 85, null)
+    expect(e.snapshot()).toMatchObject({ itemIdx: 1, round: 0 })
+    expect(practice['modo-dorico']).toBeCloseTo(150, 0)
   })
 
   it('rotina: encadeia exercícios, mostra o restante, termina e soma o tempo', () => {

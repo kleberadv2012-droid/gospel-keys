@@ -169,22 +169,28 @@ export const EXERCISES: Exercise[] = [
     ], 8),
   },
   {
-    id: 'run-penta-major', module: 3, mode: 'major', defaultBpm: 70,
+    id: 'run-penta-major', scale: true, module: 3, mode: 'major', defaultBpm: 70,
     title: 'Pentatônica maior', formula: '1-2-3-5-6, duas oitavas subindo e descendo',
     hint: 'Mão direita. A última nota fecha na tônica.',
     build: buildRun(upAndDown(['1', '2', '3', '5', '6'], 2), 12, 'major', { lo: 57 }),
   },
   {
-    id: 'run-penta-minor', module: 3, mode: 'minor', defaultBpm: 70,
+    id: 'run-penta-minor', scale: true, module: 3, mode: 'minor', defaultBpm: 70,
     title: 'Pentatônica menor', formula: '1-b3-4-5-b7, duas oitavas subindo e descendo',
     hint: 'Mão direita.',
     build: buildRun(upAndDown(['1', 'b3', '4', '5', 'b7'], 2), 12, 'minor', { lo: 57 }),
   },
   {
-    id: 'run-blues', module: 3, mode: 'minor', defaultBpm: 70,
+    id: 'run-blues', scale: true, module: 3, mode: 'minor', defaultBpm: 70,
     title: 'Escala blues', formula: '1-b3-4-b5-5-b7, duas oitavas subindo e descendo',
     hint: 'Mão direita. A b5 é passagem: não acentue.',
     build: buildRun(upAndDown(['1', 'b3', '4', 'b5', '5', 'b7'], 2), 16, 'minor', { lo: 57 }),
+  },
+  {
+    id: 'run-blues-major', scale: true, module: 3, mode: 'major', defaultBpm: 70,
+    title: 'Escala blues maior', formula: '1-2-#2-3-5-6, duas oitavas subindo e descendo',
+    hint: 'Mão direita. Em C: C D D# E G A C. É a pentatônica maior com a #2 (a terça menor, Eb) de passagem para a 3ª: não acentue.',
+    build: buildRun(upAndDown(['1', '2', '#2', '3', '5', '6'], 2), 16, 'major', { lo: 57 }),
   },
   {
     id: 'run-65321', module: 3, mode: 'major', defaultBpm: 70,

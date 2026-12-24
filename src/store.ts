@@ -15,7 +15,16 @@ export interface Settings {
   /** Partir do melhor BPM da tonalidade (true) ou sempre do BPM inicial. */
   startFromBest: boolean
 }
-export interface ExerciseConfig { bpm: number; secondsPerKey: number; cycle: boolean; key: number; figure: FigureMode }
+export interface ExerciseConfig {
+  bpm: number
+  secondsPerKey: number
+  key: number
+  figure: FigureMode
+  /** Só troca de tonalidade quando o músico manda. */
+  manual: boolean
+  /** Troca manual sem correção: +4 BPM a cada volta. */
+  raise: boolean
+}
 export interface RoutineItem { id: string; exerciseId: string; minutes: number }
 export interface BestEntry { bpm: number; date: string }
 export interface Data {
@@ -37,7 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   restSeconds: 0, startFromBest: true,
 }
 const defaultConfig = (id: string): ExerciseConfig => ({
-  bpm: exerciseById(id)?.defaultBpm ?? 60, secondsPerKey: 60, cycle: true, key: 0, figure: 0,
+  bpm: exerciseById(id)?.defaultBpm ?? 60, secondsPerKey: 60, key: 0, figure: 0, manual: !!exerciseById(id)?.scale, raise: true,
 })
 const defaults = (): Data => ({
   settings: { ...DEFAULT_SETTINGS },
@@ -137,7 +146,9 @@ function commit(next: Data) {
 }
 
 export const configOf = (d: Data, id: string): ExerciseConfig => {
-  const c = { ...defaultConfig(id), ...d.exercises[id] }
+  const { cycle, ...saved } = (d.exercises[id] ?? {}) as Partial<ExerciseConfig> & { cycle?: boolean }
+  // Até a v1.3 havia "tonalidade fixa" (cycle: false): virou a troca manual.
+  const c = { ...defaultConfig(id), ...(cycle === false && { manual: true }), ...saved }
   return isFigureMode(c.figure) ? c : { ...c, figure: 0 }
 }
 export const bestOf = (d: Data, id: string, key: number, figure: FigureMode): BestEntry | undefined => d.best[id]?.[`${key}:${figure}`]
@@ -173,7 +184,7 @@ export function startBpmFor(d: Data, id: string, key: number) {
 export function freePlan(d: Data, id: string): PlanItem[] {
   return [{ exerciseId: id, ...pick(configOf(d, id)), totalSeconds: null }]
 }
-const pick = ({ secondsPerKey, cycle, key, figure }: ExerciseConfig) => ({ secondsPerKey, cycle, key, figure })
+const pick = ({ secondsPerKey, key, figure, manual, raise }: ExerciseConfig) => ({ secondsPerKey, key, figure, manual, raise })
 
 /** Se o mesmo exercício aparece duas vezes, a segunda continua o ciclo de onde a primeira parou. */
 export function routinePlan(d: Data): PlanItem[] {
@@ -182,7 +193,7 @@ export function routinePlan(d: Data): PlanItem[] {
     const cfg = pick(configOf(d, r.exerciseId))
     const key = next[r.exerciseId] ?? cfg.key
     const totalSeconds = r.minutes * 60
-    if (cfg.cycle) next[r.exerciseId] = (key + 5 * Math.floor(totalSeconds / cfg.secondsPerKey)) % 12
+    if (!cfg.manual) next[r.exerciseId] = (key + 5 * Math.floor(totalSeconds / cfg.secondsPerKey)) % 12
     return { exerciseId: r.exerciseId, ...cfg, key, totalSeconds }
   })
 }

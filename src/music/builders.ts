@@ -18,6 +18,8 @@ export interface Exercise {
   open?: boolean
   /** Acordes ou pares que formam uma linha: a figura muda a velocidade em vez de repetir. */
   melodic?: boolean
+  /** Escala: por padrão fica no mesmo tom até o músico pular. */
+  scale?: boolean
   /** Vídeo de referência (só nos exercícios criados pelo usuário). */
   url?: string
   title: string

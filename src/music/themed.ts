@@ -108,7 +108,7 @@ export const THEMED: Exercise[] = [
 
   /* ---------------- Modos gregos ---------------- */
   ...MODES.map(([id, name, scale, major, hint]): Exercise => ({
-    id: `modo-${id}`, module: 8, mode: major ? 'major' : 'modal', defaultBpm: 70, title: name,
+    id: `modo-${id}`, scale: true, module: 8, mode: major ? 'major' : 'modal', defaultBpm: 70, title: name,
     formula: `${scale.replaceAll(' ', '-')}, duas oitavas subindo e descendo`, hint: `Mão direita. ${hint}`,
     build: buildRun(upAndDown(scale.split(' '), 2), 16, major ? 'major' : 'modal', { lo: 57 }),
   })),

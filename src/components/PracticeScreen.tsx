@@ -89,7 +89,7 @@ export function PracticeScreen({ selected, onSelect }: { selected: string; onSel
             {ex.url && <VideoLink url={ex.url} />}
             {active ? <>
               <button onClick={() => void togglePause()}>{snap.phase === 'paused' ? 'Continuar' : 'Pausar'}</button>
-              <button onClick={skipKey}>Pular tonalidade</button>
+              <button onClick={skipKey}>{snap.round > 0 && snap.nextKey !== null && snap.nextExerciseId === exId ? `Ir para ${keyLabel(snap.nextKey, ex.mode)}` : 'Pular tonalidade'}</button>
               <button onClick={stopSession}>Encerrar</button>
             </> : <button className="primary" onClick={() => void startSession(freePlan(data, selected))}>Começar</button>}
           </div>
@@ -98,7 +98,7 @@ export function PracticeScreen({ selected, onSelect }: { selected: string; onSel
         {snap && snap.totalLeft !== null && active && <RoutineBar snap={snap} />}
         {snap?.phase === 'done' && <Summary snap={snap} />}
 
-        <Panel ex={ex} musicKey={key} snap={active ? snap : null} listen={graded} onBpm={(d) => changeBpm(exId, d)} bpm={active ? snap.bpm : graded ? startBpmFor(data, exId, key) : cfg.bpm} seconds={cfg.secondsPerKey} />
+        <Panel ex={ex} musicKey={key} snap={active ? snap : null} listen={graded} onBpm={(d) => changeBpm(exId, d)} bpm={active ? snap.bpm : graded ? startBpmFor(data, exId, key) : cfg.bpm} seconds={cfg.secondsPerKey} manual={cfg.manual} raise={cfg.raise && !listen && !ex.open} />
 
         <FigurePicker exerciseId={exId} mode={cfg.figure} playing={active ? snap.figure : undefined} />
 
@@ -118,9 +118,9 @@ export function PracticeScreen({ selected, onSelect }: { selected: string; onSel
   )
 }
 
-function Panel({ ex, musicKey, snap, bpm, seconds, listen, onBpm }: { listen: boolean; onBpm: (delta: number) => void; ex: Exercise; musicKey: number; snap: Snapshot | null; bpm: number; seconds: number }) {
+function Panel({ ex, musicKey, snap, bpm, seconds, listen, onBpm, manual, raise }: { manual: boolean; raise: boolean; listen: boolean; onBpm: (delta: number) => void; ex: Exercise; musicKey: number; snap: Snapshot | null; bpm: number; seconds: number }) {
   const left = snap?.secondsLeft ?? seconds
-  const ending = snap?.phase === 'play' && left <= 5
+  const ending = snap?.phase === 'play' && !snap.round && left <= 5
   const frac = snap ? left / snap.segmentSeconds : 1
   const nextEx = snap?.nextExerciseId ? exerciseById(snap.nextExerciseId)! : null
   return (
@@ -146,7 +146,7 @@ function Panel({ ex, musicKey, snap, bpm, seconds, listen, onBpm }: { listen: bo
         </span>
       </div>
       <div className={`cell timer ${ending ? 'ending' : ''}`}>
-        <span className="cap">{snap ? PHASE[snap.phase] : 'Tempo por tonalidade'}</span>
+        <span className="cap">{snap?.phase === 'play' && snap.round ? `Volta ${snap.round}${raise ? ', depois +4' : ''}` : snap ? PHASE[snap.phase] : manual ? 'Tempo por volta' : 'Tempo por tonalidade'}</span>
         <strong className="huge" role="timer">{snap?.phase === 'countin' ? Math.max(1, snap.beat + 1) : clock(left)}</strong>
         <span className="bar-track"><i style={{ width: `${Math.min(1, frac) * 100}%` }} /></span>
       </div>
@@ -253,28 +253,35 @@ function ExerciseSetup({ ex, listen }: { ex: Exercise; listen: boolean }) {
   return (
     <div className="setup">
       <p className="hint">{ex.hint}{listen ? '' : ' Sem teclado MIDI ligado, o app marca o tempo e mostra o modelo, mas não corrige nem grava melhor BPM.'}{listen && ex.open ? ' Aqui o app só confere se a nota está na escala: não há melhor BPM.' : ''}</p>
-      {cfg.figure === 0 && before4 >= cfg.secondsPerKey && <p className="hint warn">Neste BPM, {secondsLabel(cfg.secondsPerKey)} por tonalidade não chega às 4 notas por tempo. Aumente o tempo ou o BPM.</p>}
+      {!cfg.manual && cfg.figure === 0 && before4 >= cfg.secondsPerKey && <p className="hint warn">Neste BPM, {secondsLabel(cfg.secondsPerKey)} por tonalidade não chega às 4 notas por tempo. Aumente o tempo ou o BPM.</p>}
       <div className="fields">
         <label>BPM inicial
           <NumberField value={cfg.bpm} min={30} max={240} onChange={(bpm) => updateExercise(ex.id, { bpm })} />
         </label>
-        <label>Tempo por tonalidade
+        <label>Tempo por {cfg.manual ? 'volta' : 'tonalidade'}
           <select value={cfg.secondsPerKey} onChange={(e) => updateExercise(ex.id, { secondsPerKey: Number(e.target.value) })}>
             {SECONDS_OPTIONS.map((s) => <option key={s} value={s}>{secondsLabel(s)}</option>)}
           </select>
         </label>
-        <label>Tonalidades
-          <select value={cfg.cycle ? 'cycle' : 'fixed'} onChange={(e) => updateExercise(ex.id, { cycle: e.target.value === 'cycle' })}>
-            <option value="cycle">Ciclo de quartas</option>
-            <option value="fixed">Tonalidade fixa</option>
+        <label>Trocar de tonalidade
+          <select value={cfg.manual ? 'manual' : 'auto'} onChange={(e) => updateExercise(ex.id, { manual: e.target.value === 'manual' })}>
+            <option value="manual">Manual</option>
+            <option value="auto">Automática</option>
           </select>
         </label>
-        <label>{cfg.cycle ? 'Começar em' : 'Tonalidade'}
+        {cfg.manual && !listen && !ex.open && <label>Velocidade
+          <select value={cfg.raise ? 'up' : 'same'} onChange={(e) => updateExercise(ex.id, { raise: e.target.value === 'up' })}>
+            <option value="up">+4 BPM a cada volta</option>
+            <option value="same">Não subir sozinha</option>
+          </select>
+        </label>}
+        <label>Começar em
           <select value={cfg.key} onChange={(e) => updateExercise(ex.id, { key: Number(e.target.value) })}>
             {CIRCLE_OF_FOURTHS.map((k) => <option key={k} value={k}>{keyLabel(k, ex.mode)}</option>)}
           </select>
         </label>
       </div>
+      {cfg.manual && <p className="hint">Você fica na mesma tonalidade até tocar em “Ir para…”. {ex.open ? '' : listen ? 'O BPM sobe 4 a cada 3 repetições limpas.' : cfg.raise ? 'A cada volta o BPM sobe 4.' : ''}</p>}
       {listen && start !== cfg.bpm && <p className="hint">Nesta tonalidade você parte de {start} BPM, seu melhor nesta figura, e não do BPM inicial. Dá para mudar isso em Ajustes.</p>}
     </div>
   )

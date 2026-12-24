@@ -23,7 +23,7 @@ export function RoutineScreen({ onStarted }: { onStarted: () => void }) {
       <div className="title">
         <div>
           <h1>Rotina</h1>
-          <p>Os exercícios rodam em sequência, sem você tocar no computador.</p>
+          <p>Os exercícios rodam em sequência, sem você tocar no computador. Só a troca manual de tonalidade espera por você.</p>
         </div>
         <div className="actions">
           <span className="total-time">{clock(total)}</span>
@@ -47,9 +47,9 @@ export function RoutineScreen({ onStarted }: { onStarted: () => void }) {
               </select>
               <label className="inline"><NumberField aria-label="Minutos" value={r.minutes} min={1} max={90} onChange={(minutes) => patch(r.id, { minutes })} /> min</label>
               <span className="note">
-                {secondsLabel(cfg.secondsPerKey)} por tonalidade, {cfg.cycle
+                {cfg.manual ? '' : `${secondsLabel(cfg.secondsPerKey)} por tonalidade, `}{!cfg.manual
                   ? `${keys < 1 ? 1 : Math.ceil(keys)} tonalidade${Math.ceil(keys) === 1 ? '' : 's'} a partir de ${keyLabel(plan[i].key, mode)}`
-                  : `só em ${keyLabel(cfg.key, mode)}`}
+                  : `troca manual, a partir de ${keyLabel(cfg.key, mode)}`}
               </span>
               <span className="row-actions">
                 <button disabled={i === 0} aria-label="Subir" onClick={() => move(i, -1)}>↑</button>
@@ -62,7 +62,7 @@ export function RoutineScreen({ onStarted }: { onStarted: () => void }) {
       </ol>
       {!items.length && <p className="hint">A rotina está vazia. Adicione o primeiro exercício.</p>}
       <button onClick={() => updateRoutine([...items, { id: crypto.randomUUID(), exerciseId: '251-gospel-9-13', minutes: 12 }])}>Adicionar exercício</button>
-      <p className="hint">BPM inicial, notas por tempo, tempo por tonalidade e ciclo de cada exercício são os definidos na tela Praticar. Contagens e pausas entre tonalidades não descontam do tempo da rotina.</p>
+      <p className="hint">BPM inicial, notas por tempo, tempo e troca de tonalidade de cada exercício são os definidos na tela Praticar. Contagens e pausas entre tonalidades não descontam do tempo da rotina.</p>
     </main>
   )
 }

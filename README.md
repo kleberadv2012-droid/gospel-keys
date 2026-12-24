@@ -78,7 +78,8 @@ Em **Meus exercícios**, cole o link do YouTube ou Instagram e salve. O app **n�
 - **Melhor BPM:** só é gravado o andamento em que você fez as três repetições limpas.
 - **BPM de partida:** ao entrar numa tonalidade, o app parte do melhor BPM dela. Sem histórico, usa o BPM inicial do exercício. Dá para desligar em Ajustes.
 - **Cronômetro:** a contagem de 1 compasso e a pausa não gastam o tempo da tonalidade nem o da rotina, e não entram no tempo praticado.
-- **Ciclo de quartas:** "Começar em" avança sozinho a cada tonalidade completa, para o próximo treino continuar de onde você parou.
+- **Troca automática de tonalidade:** segue o ciclo de quartas quando o tempo acaba. "Começar em" avança a cada tonalidade completa, para o próximo treino continuar de onde você parou.
+- **Troca manual (padrão nas escalas):** fica no mesmo tom, em voltas emendadas, até você tocar em "Ir para…". Cada volta refaz a progressão 1, 2 e 4. O BPM sobe com 3 repetições limpas ou, sem teclado MIDI, 4 BPM por volta (dá para desligar em "Velocidade"). O tom seguinte começa no BPM inicial ou no seu melhor.
 - **Som:** o app só emite o clique do metrônomo e o aviso dos 5 segundos finais. Nenhuma nota.
 - **Latência:** o horário da nota é comparado com o clique que saiu do alto-falante, usando a latência que o Chrome informa.
 

@@ -104,7 +104,7 @@ export async function startSession(plan: PlanItem[]) {
     startBpm: (id, key) => (listening ? startBpmFor(getData(), id, key) : configOf(getData(), id).bpm),
     onBest: recordBest,
     onPractice: (id, s) => pending.set(id, (pending.get(id) ?? 0) + s),
-    onKeyDone: (id, key) => { if (configOf(getData(), id).cycle) updateExercise(id, { key }) },
+    onKeyDone: (id, key) => updateExercise(id, { key }),
   })
   engine.start()
   lastFlush = performance.now()
@@ -113,10 +113,12 @@ export async function startSession(plan: PlanItem[]) {
   set({ snapshot: engine.snapshot(), error: null, listening, free: new Set() })
 }
 
-/** Só no modo metrônomo: muda e guarda o BPM do exercício. */
+/** Só no modo metrônomo: muda e guarda o BPM do exercício. Na troca manual o BPM sobe durante o treino, então vale só para ele. */
 export function changeBpm(exerciseId: string, delta: number) {
-  const bpm = Math.min(Math.min(240, MAX_BPM), Math.max(30, configOf(getData(), exerciseId).bpm + delta))
-  updateExercise(exerciseId, { bpm })
+  const cfg = configOf(getData(), exerciseId)
+  const session = engine?.isRunning && cfg.manual
+  const bpm = Math.min(Math.min(240, MAX_BPM), Math.max(30, (session ? engine!.snapshot().bpm : cfg.bpm) + delta))
+  if (!session) updateExercise(exerciseId, { bpm })
   if (engine?.isRunning) { engine.setBpm(bpm); set({ snapshot: engine.snapshot() }) }
 }
 
