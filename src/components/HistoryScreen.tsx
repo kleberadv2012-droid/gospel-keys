@@ -17,14 +17,14 @@ export function HistoryScreen() {
       <div className="title">
         <div>
           <h1>Histórico</h1>
-          <p>O melhor BPM só conta depois de 3 repetições limpas seguidas nele.</p>
+          <p>Com MIDI, o melhor BPM exige 3 repetições limpas seguidas. Com asterisco (*), foi você que avaliou a volta como limpa.</p>
         </div>
         <div className="actions">
           <button disabled={empty} onClick={async () => { if (await ask('Apagar todos os melhores BPMs e tempos praticados? Não dá para desfazer.', 'Apagar')) clearHistory() }}>Apagar histórico</button>
         </div>
       </div>
       <h2>Melhor BPM por tonalidade</h2>
-      <label className="inline">Notas por tempo{' '}
+      <label className="inline">Notas ou acordes por tempo{' '}
         <select value={figure} onChange={(e) => setFigure(Number(e.target.value) as FigureMode)}>{FIGURE_MODES.map((m) => <option key={m} value={m}>{FIGURE_NAME[m]} ({FIGURE_LABEL[m]})</option>)}</select>
       </label>
       <div className="scroll">
@@ -38,7 +38,8 @@ export function HistoryScreen() {
                   <th>{e.title}</th>
                   {CIRCLE_OF_FOURTHS.map((k) => {
                     const b = bestOf(data, e.id, k, figure)
-                    return <td key={k} title={b ? `Em ${dayLabel(b.date)}` : undefined}>{b ? b.bpm : <span className="none">–</span>}</td>
+                    const s = bestOf(data, e.id, k, figure, true)
+                    return <td key={k} title={[b && `Pelo MIDI em ${dayLabel(b.date)}`, s && `Avaliado por você em ${dayLabel(s.date)}`].filter(Boolean).join('. ') || undefined}>{b?.bpm}{s && <small className="self">{s.bpm}*</small>}{!b && !s && <span className="none">–</span>}</td>
                   })}
                 </tr>
               ))}

@@ -217,3 +217,21 @@ dialog { border: 0; border-radius: 14px; padding: 1.3rem; max-width: min(26rem, 
 @media (max-width: 760px) { .figures { gap: .3rem; grid-template-columns: 1.75fr .8fr .9fr 1.15fr; } .figures legend, .figures .name { display: none; } .figures button { padding: .3rem .15rem; min-height: 52px; } .figures .draw { height: 24px; gap: .2rem; } }
 .hint.warn { color: var(--ink); font-weight: 600; }
 @media (max-width: 760px) { .sequence { order: 2; } .sequence.long { grid-template-columns: repeat(10, minmax(0, 1fr)); } .sequence.long li { padding: 0; line-height: 1.1; } .sequence.long b { font-size: .92rem; } }
+.best .self { display: block; color: var(--muted); font-size: .85em; white-space: nowrap; }
+.review { display: grid; grid-template-columns: 1fr auto auto; gap: .5rem; align-items: center; background: var(--panel); border: 2px solid transparent; border-radius: 14px; padding: .5rem .6rem .5rem 1rem; }
+.review p { margin: 0; line-height: 1.25; } .review.ask { border-color: var(--robe); }
+.review button { min-height: 48px; min-width: 6rem; font-weight: 700; border-width: 2px; }
+.review .clean[aria-pressed=true] { background: var(--ok); border-color: transparent; color: #fff; } .review .missed[aria-pressed=true] { background: var(--wrong); border-color: transparent; color: #fff; }
+@media (max-width: 760px) { .review { grid-template-columns: 1fr 1fr; padding: .4rem .6rem .5rem; gap: .35rem .5rem; } .review p { grid-column: 1 / -1; font-size: .85rem; min-height: 1.25em; } }
+/* Celular tocando: BPM, avaliação, figura e modelo na mesma tela. */
+@media (max-width: 760px) {
+  .top:has(~ .practice .running) { display: none; }
+  .practice main.running { gap: .5rem; padding-top: .6rem; }
+  .running .title { gap: .4rem; } .running .title h1 { font-size: 1.1rem; } .running .title .actions > * { min-height: 42px; }
+  .running .cell { padding: .4rem .7rem; gap: .15rem; } .running .panel .huge { font-size: 2.3rem; } .running .metro .huge { font-size: 2.9rem; }
+  .running .metro .cap { display: none; } .running .bpm-row button { min-height: 2.7rem; } .running .beats i { height: 10px; }
+  .running .review button { min-height: 44px; } .running .figures button { min-height: 46px; }
+  .running .cards { gap: .35rem; } .running .cards article { padding: .3rem .5rem .4rem; } .running .cards .mini { height: 46px; } .running .cards h3 { font-size: .95rem; margin: 0; }
+  .running .model h2 { display: none; }
+}
+@media (max-width: 760px) { .running .cards article:not(:has(.hand + .hand)) h3 { margin-bottom: -1.2rem; } .running .cards article:not(:has(.hand + .hand)) .hand p { justify-content: flex-end; } }

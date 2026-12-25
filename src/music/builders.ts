@@ -6,6 +6,8 @@ export interface ExNote { midi: number; name: string; hand: Hand; degree?: strin
 export interface ExStep { beat: number; dur: number; label: string; notes: ExNote[] }
 export interface BuiltExercise {
   beats: number
+  /** Notas ou acordes por tempo; o metrônomo bate junto. */
+  perBeat?: number
   steps: ExStep[]
 }
 

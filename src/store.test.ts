@@ -46,6 +46,15 @@ describe('armazenamento', () => {
     expect(s.configOf(s.getData(), 'run-blues').manual).toBe(false)
     mem.clear()
   })
+  it('autoavaliação fica separada do MIDI e nunca vira BPM de partida', async () => {
+    const s = await open()
+    s.updateExercise('run-penta-major', { bpm: 70 })
+    s.recordBest('run-penta-major', 0, 120, 0, true)
+    expect(s.bestOf(s.getData(), 'run-penta-major', 0, 0)).toBeUndefined()
+    expect(s.startBpmFor(s.getData(), 'run-penta-major', 0)).toBe(70)
+    expect(s.bestOf(s.parseData(s.exportData()), 'run-penta-major', 0, 0, true)?.bpm).toBe(120)
+    mem.clear()
+  })
   it('rotina: exercício repetido continua o ciclo', async () => {
     const s = await open()
     s.updateRoutine([{ id: '1', exerciseId: 'run-65321', minutes: 3 }, { id: '2', exerciseId: 'run-65321', minutes: 2 }])

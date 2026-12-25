@@ -5,6 +5,7 @@ import { SessionEngine, type EngineOptions, type PlanItem } from './session'
 let t = 0
 let clicks: { time: number; accent: boolean }[]
 let subs: number[]
+let self: string[]
 let warns: number[]
 let best: Record<string, number>
 let practice: Record<string, number>
@@ -20,11 +21,12 @@ function make(plan: PlanItem[], opts: Partial<EngineOptions> = {}, bpm = 120) {
     out: { click: (time, accent, sub) => sub ? subs.push(time) : clicks.push({ time, accent }), warn: (x) => warns.push(x), cancel() {} },
     startBpm: (id, k) => best[`${id}:${k}`] ?? bpm,
     onBest: (id, k, b) => { best[`${id}:${k}`] = Math.max(b, best[`${id}:${k}`] ?? 0) },
+    onSelfBest: (id, k, b, f) => self.push(`${id}:${k}:${b}:${f}`),
     onPractice: (id, s) => { practice[id] = (practice[id] ?? 0) + s },
     onKeyDone: (_, k) => keysDone.push(k),
   })
 }
-beforeEach(() => { t = 0; clicks = []; subs = []; warns = []; best = {}; practice = {}; keysDone = [] })
+beforeEach(() => { t = 0; clicks = []; subs = []; self = []; warns = []; best = {}; practice = {}; keysDone = [] })
 
 /** Avança o relógio; o robô toca o que se espera com o atraso `off(s)`. null = não toca. */
 function run(e: SessionEngine, until: number, off: number | null = 0) {
@@ -45,6 +47,18 @@ function run(e: SessionEngine, until: number, off: number | null = 0) {
       }
     })
   }
+}
+
+/** Sequência "tom:figura:BPM" do que soou. */
+function trace(e: SessionEngine, until: number) {
+  const seen: string[] = []
+  while (t < until) {
+    run(e, t + 0.05, null)
+    const s = e.snapshot()
+    const v = `${s.key}:${s.figure}:${s.bpm}`
+    if (s.rep && t - s.rep.start > 0.5 && seen.at(-1) !== v) seen.push(v)
+  }
+  return seen
 }
 
 describe('SessionEngine', () => {
@@ -132,39 +146,66 @@ describe('SessionEngine', () => {
     expect(seen).toEqual([0, 5, 10, 3, 8, 1, 6, 11, 4, 9, 2, 7])
   })
 
-  it('troca manual: mesma tonalidade em voltas 1-2-4, sem nova contagem, +4 BPM por volta sem MIDI', () => {
+  it('só metrônomo, troca manual: voltas de 1 min no mesmo tom, 1-2-4, com 2 compassos de contagem e +10 BPM', () => {
     const e = make([item({ exerciseId: 'modo-dorico', figure: 0, manual: true, raise: true, key: 3 })], { listen: false }, 70); e.start()
-    const seen: string[] = []
-    while (t < 200) {
-      run(e, t + 0.05, null)
-      const s = e.snapshot()
-      const v = `${s.round}:${s.figure}:${s.bpm}`
-      if (s.rep && t - s.rep.start > 0.5 && seen.at(-1) !== v) seen.push(v)
-      if (t > 4) expect(s.phase).toBe('play')
-      expect(s.key).toBe(3)
-      expect(s.secondsLeft).toBeLessThanOrEqual(60)
-    }
-    expect(seen.slice(0, 7)).toEqual(['1:1:70', '1:2:70', '1:4:70', '2:1:74', '2:2:74', '2:4:74', '3:1:78'])
-    // Clique sem buraco nem sobreposição na emenda das voltas.
+    const seen = trace(e, 200)
+    expect(seen.slice(0, 7)).toEqual(['3:1:70', '3:2:70', '3:4:70', '3:1:80', '3:2:80', '3:4:80', '3:1:90'])
     const gaps = clicks.slice(1).map((c, i) => c.time - clicks[i].time)
     expect(Math.max(...gaps)).toBeLessThan(60 / 70 + 0.01)
-    expect(Math.min(...gaps)).toBeGreaterThan(60 / 90)
+    expect(Math.min(...gaps)).toBeGreaterThan(60 / 101)
     expect(warns).toEqual([])
-    expect(practice['modo-dorico']).toBeCloseTo(t - 0.18 - 4 * 60 / 70, 0)
     expect(keysDone).toEqual([])
+    expect(self).toEqual([])
     e.skip()
-    expect(e.snapshot()).toMatchObject({ key: 8, bpm: 70, round: 1, phase: 'countin', nextKey: 1 })
+    expect(e.snapshot()).toMatchObject({ key: 8, bpm: 70, round: 1, phase: 'countin', nextKey: 1, review: null })
     expect(keysDone).toEqual([8])
+  })
+  it('só metrônomo, troca automática: +10 BPM por minuto, atravessando os tons', () => {
+    const bpms = (secondsPerKey: number) => {
+      t = 0
+      const e = make([item({ exerciseId: 'run-blues', figure: 1, raise: true, secondsPerKey })], { listen: false }, 60); e.start()
+      return trace(e, 270).slice(0, 5)
+    }
+    expect(bpms(60)).toEqual(['0:1:60', '5:1:70', '10:1:80', '3:1:90', '8:1:100'])
+    expect(bpms(30)).toEqual(['0:1:60', '5:1:60', '10:1:70', '3:1:70', '8:1:80'])
+    expect(bpms(120)).toEqual(['0:1:60', '0:1:70', '5:1:80', '5:1:90', '10:1:100'])
+    expect(keysDone.at(-1)).toBe(10)
+  })
+  it('autoavaliação: limpa grava; errei segura o BPM e refaz a contagem; dá para corrigir', () => {
+    const e = make([item({ exerciseId: 'run-blues', figure: 1, manual: true, raise: true })], { listen: false }, 60); e.start()
+    run(e, 2, null)
+    expect(e.snapshot().review).toBeNull()
+    const next = () => { while (e.snapshot().phase === 'play') run(e, t + 0.05, null); run(e, t + 1, null) }
+    run(e, 10, null); next()
+    expect(e.snapshot()).toMatchObject({ phase: 'countin', bpm: 70, round: 2, review: { bpm: 60, past: true, rating: null } })
+    e.rate('missed')
+    expect(e.snapshot()).toMatchObject({ phase: 'countin', bpm: 60, round: 2, review: { bpm: 60, past: true, rating: 'missed' } })
+    e.rate('clean')
+    expect(e.snapshot()).toMatchObject({ bpm: 70, review: { rating: 'clean' } })
+    expect(self).toEqual([])
+    run(e, t + 8, null)
+    expect(self).toEqual(['run-blues:0:60:1'])
+    expect(e.snapshot()).toMatchObject({ phase: 'play', review: { bpm: 70, past: false, rating: null } })
+    e.rate('missed'); next()
+    expect(e.snapshot()).toMatchObject({ phase: 'countin', bpm: 70, review: { rating: 'missed' } })
+    e.pause(); e.rate('clean'); expect(e.snapshot().bpm).toBe(80); e.rate('missed'); e.resume()
+    expect(e.snapshot().bpm).toBe(70)
+    run(e, t + 8, null)
+    expect(self).toHaveLength(1)
+    expect(e.snapshot()).toMatchObject({ phase: 'play', bpm: 70, round: 3 })
+    e.rate('clean'); e.stop()
+    expect(self).toEqual(['run-blues:0:60:1', 'run-blues:0:70:1'])
   })
   it('o metrônomo bate na figura das notas, na contagem só o tempo, e muda junto com ela', () => {
     for (const figure of [1, 2, 4] as const) for (const id of ['run-blues', EX, 'imp-livre-251']) {
       t = 0; clicks = []; subs = []
       const e = make([item({ exerciseId: id, figure, manual: true })], { listen: false }, 60); e.start()
       run(e, 30, null)
-      const start = clicks[4].time
+      const start = clicks[4].time, first = clicks.length, perBeat = id === EX && figure === 4 ? 3 : figure
+      expect(first).toBeGreaterThan(20)
       expect(subs.every((x) => x > start), id).toBe(true)
       const all = [...clicks.slice(4).map((c) => c.time), ...subs].sort((a, b) => a - b)
-      all.slice(1).forEach((x, i) => expect(x - all[i]).toBeCloseTo(1 / figure, 6))
+      all.slice(1).forEach((x, i) => expect(x - all[i]).toBeCloseTo(1 / perBeat, 6))
       expect(clicks.slice(4).every((c, i) => c.accent === (i % 4 === 0))).toBe(true)
     }
     t = 0; clicks = []; subs = []
@@ -205,7 +246,7 @@ describe('SessionEngine', () => {
     expect(b).toMatchObject({ round: 2, bpm: a.bpm, figure: a.figure, key: 0 })
     expect(Math.abs(b.secondsLeft - a.secondsLeft)).toBeLessThan(1.5)
     expect(Math.abs(b.itemLeft! - a.itemLeft!)).toBeLessThan(1.5)
-    run(e, t + 85, null)
+    run(e, t + 105, null)
     expect(e.snapshot()).toMatchObject({ itemIdx: 1, round: 0 })
     expect(practice['modo-dorico']).toBeCloseTo(150, 0)
   })

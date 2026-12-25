@@ -22,7 +22,7 @@ export interface ExerciseConfig {
   figure: FigureMode
   /** Só troca de tonalidade quando o músico manda. */
   manual: boolean
-  /** Troca manual sem correção: +4 BPM a cada volta. */
+  /** Só metrônomo: +10 BPM a cada minuto. */
   raise: boolean
 }
 export interface RoutineItem { id: string; exerciseId: string; minutes: number }
@@ -31,7 +31,7 @@ export interface Data {
   settings: Settings
   exercises: Record<string, ExerciseConfig>
   routine: RoutineItem[]
-  /** exercício → "tonalidade:figura" → melhor BPM */
+  /** exercício → "tonalidade:figura" → melhor BPM; com ":s" no fim, avaliado pelo próprio músico */
   best: Record<string, Record<string, BestEntry>>
   /** dia (AAAA-MM-DD) → exercício → segundos */
   practice: Record<string, Record<string, number>>
@@ -91,7 +91,7 @@ export function parseData(raw: string | null): Data {
       for (const [k0, b] of Object.entries(keys)) {
         // Até a v1.2 o BPM não dizia a figura: frases eram em colcheias, acordes soavam uma vez.
         const k = k0.includes(':') ? k0 : `${k0}:${legacyFigure(d, id)}`
-        if (/^([0-9]|1[01]):[0124]$/.test(k) && isObj(b) && isPositive(b.bpm) && b.bpm > (d.best[id]?.[k]?.bpm ?? 0)) (d.best[id] ??= {})[k] = { bpm: b.bpm, date: isDay(b.date) ? b.date : dayKey() }
+        if (/^([0-9]|1[01]):[0124](:s)?$/.test(k) && isObj(b) && isPositive(b.bpm) && b.bpm > (d.best[id]?.[k]?.bpm ?? 0)) (d.best[id] ??= {})[k] = { bpm: b.bpm, date: isDay(b.date) ? b.date : dayKey() }
       }
     }
   }
@@ -151,7 +151,9 @@ export const configOf = (d: Data, id: string): ExerciseConfig => {
   const c = { ...defaultConfig(id), ...(cycle === false && { manual: true }), ...saved }
   return isFigureMode(c.figure) ? c : { ...c, figure: 0 }
 }
-export const bestOf = (d: Data, id: string, key: number, figure: FigureMode): BestEntry | undefined => d.best[id]?.[`${key}:${figure}`]
+const bestKey = (key: number, figure: FigureMode, self: boolean) => `${key}:${figure}${self ? ':s' : ''}`
+/** `self`: o avaliado pelo músico, sem MIDI. Nunca serve de BPM de partida. */
+export const bestOf = (d: Data, id: string, key: number, figure: FigureMode, self = false): BestEntry | undefined => d.best[id]?.[bestKey(key, figure, self)]
 
 export const updateSettings = (s: Partial<Settings>) => commit({ ...data, settings: { ...data.settings, ...s } })
 export const updateExercise = (id: string, c: Partial<ExerciseConfig>) =>
@@ -164,9 +166,9 @@ export function dayKey(d = new Date()) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
-export function recordBest(id: string, key: number, bpm: number, figure: FigureMode) {
-  if ((bestOf(data, id, key, figure)?.bpm ?? 0) >= bpm) return
-  commit({ ...data, best: { ...data.best, [id]: { ...data.best[id], [`${key}:${figure}`]: { bpm, date: dayKey() } } } })
+export function recordBest(id: string, key: number, bpm: number, figure: FigureMode, self = false) {
+  if ((bestOf(data, id, key, figure, self)?.bpm ?? 0) >= bpm) return
+  commit({ ...data, best: { ...data.best, [id]: { ...data.best[id], [bestKey(key, figure, self)]: { bpm, date: dayKey() } } } })
 }
 
 export function addPractice(id: string, seconds: number) {

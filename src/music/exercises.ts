@@ -1,5 +1,5 @@
 import { buildChords, buildRun, c, oct, rootless, upAndDown, type BuiltExercise, type ChordSpec, type Exercise, type StepSpec } from './builders'
-import { applyFigure, type Figure } from './figures'
+import { applyFigure, isPhrase, type Figure } from './figures'
 import { THEMED } from './themed'
 import { pc } from './theory'
 
@@ -262,4 +262,11 @@ export function buildExercise(id: string, tonic: number, figure?: Figure): Built
     cache.set(k, b)
   }
   return b
+}
+
+/** Exercício de troca de acordes: devolve quantos acordes cabem num tempo no estágio mais rápido. */
+export function fastestChords(id: string): number | null {
+  const ex = exerciseById(id)!
+  const b = buildExercise(id, 0)
+  return ex.open || isPhrase(b, ex.melodic) ? null : buildExercise(id, 0, 4).perBeat!
 }

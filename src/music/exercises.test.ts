@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildExercise, EXERCISES } from './exercises'
+import { buildExercise, fastestChords, EXERCISES } from './exercises'
 import { CIRCLE_OF_FOURTHS, keyLabel, pc, pcOf, spell } from './theory'
 
 const names = (id: string, key: number) => buildExercise(id, key).steps.map((s) => s.notes.map((n) => n.name).join(' '))
@@ -97,12 +97,16 @@ describe('todas as tonalidades', () => {
 })
 
 describe('figuras', () => {
-  it('frase muda de velocidade; acorde repete', () => {
+  it('frase muda de velocidade; acorde muda o ritmo das trocas', () => {
     const on = (id: string, f: 1 | 2 | 4) => buildExercise(id, 0, f).steps.map((s) => s.beat)
     expect(on('run-65321', 1)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
     expect(on('run-65321', 4).slice(0, 5)).toEqual([0, 0.25, 0.5, 0.75, 1])
-    expect(on('251-rootless-a', 1)).toEqual([0, 1, 2, 3, 4, 5, 6])
-    expect(on('251-rootless-a', 2)).toEqual([0, .5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6])
+    expect(on('251-rootless-a', 1)).toEqual([0, 1, 2])
+    expect(on('251-rootless-a', 2)).toEqual([0, .5, 1])
+    expect(on('251-rootless-a', 4)).toEqual([0, 1 / 3, 2 / 3])
+    expect(on('pass-tritone', 4)).toEqual([0, .25, .5, .75])
+    expect(on('campo-tetrades', 1)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+    expect([fastestChords('251-rootless-a'), fastestChords('campo-tetrades'), fastestChords('run-blues'), fastestChords('imp-livre-251')]).toEqual([3, 4, null, null])
     expect(on('imp-guias', 1)).toEqual([0, 1, 2, 3, 4, 5])
     expect(buildExercise('imp-livre-251', 0, 4).steps).toHaveLength(4)
   })
@@ -112,7 +116,7 @@ describe('figuras', () => {
       expect(b.beats % 4).toBe(0)
       expect(b.beats - last.beat, e.id).toBeGreaterThanOrEqual(2)
       b.steps.forEach((s, i) => {
-        expect((s.beat * f) % 1, e.id).toBe(0)
+        expect(Math.abs(s.beat * (b.perBeat ?? f) - Math.round(s.beat * (b.perBeat ?? f))), e.id).toBeLessThan(1e-9)
         if (i) expect(s.beat).toBeGreaterThan(b.steps[i - 1].beat)
       })
       const uniq = (x: typeof b) => [...new Set(x.steps.map((s) => s.label + s.notes.map((n) => n.midi)))].join()

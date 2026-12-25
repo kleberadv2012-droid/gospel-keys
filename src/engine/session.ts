@@ -18,10 +18,17 @@ export const BEATS_PER_BAR = 4
 export const CLEAN_REPS_TO_ADVANCE = 3
 export const BPM_STEP = 4
 export const MAX_BPM = 260
+/** Só metrônomo: a cada minuto tocado, sobe 10 BPM. */
+export const MINUTE_STEP = 10
+const MINUTE = 60
+/** Contagem entre voltas: tempo de avaliar a que passou e pegar o andamento novo. */
+const REVIEW_BARS = 2
 /** Troca manual no treino livre: o tom só acaba quando o músico manda (11 dias). */
 const NO_LIMIT = 1e6
 
 export type NoteState = 'pending' | 'ok' | 'early' | 'late' | 'miss'
+/** Avaliação que o músico faz da própria volta. */
+export type Rating = 'clean' | 'missed'
 export type Verdict = 'ok' | 'early' | 'late' | 'wrong' | 'free'
 export type Phase = 'idle' | 'countin' | 'play' | 'rest' | 'paused' | 'done'
 
@@ -33,7 +40,7 @@ export interface PlanItem {
    * até skip(). Cada volta recomeça a progressão das figuras.
    */
   manual?: boolean
-  /** Na troca manual sem correção, sobe o BPM a cada volta. */
+  /** Sem correção: +10 BPM por minuto, menos depois de uma volta avaliada como errada. */
   raise?: boolean
   key: number
   /** Notas por tempo; 0 = progressão 1, 2, 4. Sem valor: como foi escrito. */
@@ -63,6 +70,8 @@ export interface EngineDeps {
   startBpm(exerciseId: string, key: number): number
   onBest(exerciseId: string, key: number, bpm: number, figure: FigureMode): void
   onPractice(exerciseId: string, seconds: number): void
+  /** Volta que o músico avaliou como limpa. */
+  onSelfBest?(exerciseId: string, key: number, bpm: number, figure: FigureMode): void
   /** Uma tonalidade completou o tempo inteiro. */
   onKeyDone(exerciseId: string, nextKey: number): void
 }
@@ -102,7 +111,18 @@ interface Segment {
   roundStart: number
   round: number
   closed: boolean
+  /** Só metrônomo: a volta acabou, e o próximo trecho é outra no mesmo tom. */
+  ended: boolean
+  rating: Rating | null
+  /** Segundos deste tom já tocados em voltas anteriores (troca automática com mais de 1 minuto). */
+  keyUsed: number
+  /** Segundos tocados desde a última subida, e se alguma volta nesse meio foi errada. */
+  acc: number
+  missed: boolean
+  countBeats: number
 }
+/** O que o próximo trecho deve ser. Sem `bpm`: o de partida da tonalidade. */
+interface Spec { itemIdx: number; key: number; secs: number; used: number; full: boolean; bpm?: number; round?: number; keyUsed?: number; acc?: number; missed?: boolean; bars?: number }
 type Cue = { time: number } & (
   | { kind: 'click'; accent: boolean; sub?: boolean }
   | { kind: 'warn' }
@@ -123,6 +143,8 @@ export interface Snapshot {
   beat: number
   /** Volta atual na troca manual; 0 = troca automática. */
   round: number
+  /** Só metrônomo: a volta que os botões avaliam agora. `past`: a que acabou de terminar. */
+  review: { key: number; bpm: number; rating: Rating | null; past: boolean } | null
   secondsLeft: number
   segmentSeconds: number
   restLeft: number
@@ -153,6 +175,8 @@ export class SessionEngine {
   private running = false
   private paused: { seg: Segment; left: number } | null = null
   private finished = false
+  /** Última volta terminada, ainda aberta para avaliação. */
+  private judging: Segment | null = null
   private lastHeard = 0
   private pressed = new Map<number, Verdict>()
   private lastDelta: number | null = null
@@ -177,6 +201,7 @@ export class SessionEngine {
 
   stop() {
     this.accrue(this.deps.heard())
+    if (this.running && !this.finished) this.settle(this.judging, this.paused?.seg ?? this.currentSeg(this.deps.heard()))
     this.running = false
     this.cues = []
     this.deps.out.cancel()
@@ -203,8 +228,9 @@ export class SessionEngine {
       this.beginNextOrFinish(seg, t0)
     } else {
       const used = seg.usedBefore + (seg.playEnd - seg.playStart - left)
-      const next = this.makeSegment(seg.itemIdx, seg.key, t0, left, used, seg.full, seg.bpm)
-      Object.assign(next, { mode: seg.mode, stage: seg.stage, stageReps: seg.stageReps, round: seg.round, roundStart: next.playStart - (seg.playEnd - left - seg.roundStart) })
+      const played = seg.playEnd - seg.playStart - left
+      const next = this.makeSegment({ ...seg, secs: left, used, keyUsed: seg.keyUsed + played, acc: seg.acc + played }, t0)
+      Object.assign(next, { rating: seg.rating, mode: seg.mode, stage: seg.stage, stageReps: seg.stageReps, round: seg.round, roundStart: next.playStart - (seg.playEnd - left - seg.roundStart) })
       this.segs = [next]
     }
     this.tick()
@@ -228,12 +254,52 @@ export class SessionEngine {
     this.lastHeard = h
     this.cues = []
     this.deps.out.cancel()
-    const cut = { ...seg, playEnd: seg.playStart + played }
+    this.settle(this.judging, seg)
+    const cut = { ...seg, playEnd: seg.playStart + played, ended: false, skipped: true }
     const n = this.nextSpec(cut)
     // Na troca manual, o próximo treino continua no tom que o músico escolheu.
     if (this.plan[seg.itemIdx].manual && n?.itemIdx === seg.itemIdx) this.deps.onKeyDone(this.plan[seg.itemIdx].exerciseId, n.key)
     this.beginNextOrFinish(cut, this.deps.now() + 0.15)
     this.tick()
+  }
+
+  /* ---------------- autoavaliação (só metrônomo) ---------------- */
+
+  /** Na contagem, avalia a volta que acabou; tocando, a atual. */
+  rate(rating: Rating) {
+    if (this.opts.listen || !this.running || this.finished) return
+    const cur = this.paused?.seg ?? this.currentSeg(this.deps.heard())
+    const past = this.reviewingPast(cur)
+    const target = past ? this.judging! : cur
+    target.rating = rating
+    const n = this.nextSpec(target)
+    if (!n || n.itemIdx !== target.itemIdx) return
+    const upcoming = past ? cur : this.segs[this.segs.indexOf(cur) + 1]
+    if (!upcoming) return
+    Object.assign(upcoming, { acc: n.acc ?? 0, missed: !!n.missed })
+    if (n.bpm === undefined || n.bpm === upcoming.bpm) return
+    if (this.paused) { upcoming.bpm = n.bpm; return }
+    // Muda o andamento: refaz a contagem.
+    const now = this.deps.now()
+    this.cues = past ? [] : this.cues.filter((q) => q.time < cur.playEnd - EPS)
+    if (past) this.deps.out.cancel()
+    const next = this.makeSegment(n, past ? now + 0.15 : Math.max(now + 0.15, upcoming.t0))
+    this.segs = past ? [next] : [cur, next]
+    this.tick()
+  }
+
+  private reviewingPast(cur: Segment) {
+    if (!this.judging || this.judging === cur) return false
+    return this.paused ? this.paused.left >= cur.playEnd - cur.playStart - EPS : this.deps.heard() < cur.playStart
+  }
+
+  /** Fecha a avaliação: só volta marcada como limpa vira melhor BPM. */
+  private settle(...segs: (Segment | null)[]) {
+    for (const s of new Set(segs)) if (s?.rating === 'clean' && !this.opts.listen) {
+      if (!this.isOpen(s)) this.deps.onSelfBest?.(this.plan[s.itemIdx].exerciseId, s.key, s.bpm, s.mode ?? 0)
+      s.rating = null
+    }
+    this.judging = null
   }
 
   /** Troca o andamento já no próximo tempo; a frase recomeça do início. */
@@ -278,74 +344,107 @@ export class SessionEngine {
 
   private beginItem(idx: number, t0: number) {
     const it = this.plan[idx]
-    this.segs = [this.makeSegment(idx, it.key, t0, ...this.span(it, it.totalSeconds ?? NO_LIMIT, 0))]
+    this.segs = [this.makeSegment({ itemIdx: idx, key: it.key, ...this.span(it, it.totalSeconds ?? NO_LIMIT, 0) }, t0)]
   }
 
   /** Duração do trecho, tempo já usado do item, e se o tom terá o tempo cheio. */
-  private span(it: PlanItem, left: number, used: number): [number, number, boolean] {
-    const secs = it.manual ? left : Math.min(it.secondsPerKey, left)
-    return [secs, used, !it.manual && secs >= it.secondsPerKey]
+  private span(it: PlanItem, left: number, used: number, keyUsed = 0) {
+    const secs = it.manual ? left : Math.min(it.secondsPerKey - keyUsed, left)
+    return { secs, used, keyUsed, full: !it.manual && secs + keyUsed >= it.secondsPerKey - EPS }
+  }
+
+  /** Duração de uma volta. Só metrônomo: 1 minuto, para casar com a subida do BPM. */
+  private roundLength(it: PlanItem) {
+    return !this.opts.listen && it.raise ? MINUTE : it.manual ? it.secondsPerKey : Infinity
   }
 
   private beginNextOrFinish(seg: Segment, t0: number) {
     const n = this.nextSpec(seg)
-    if (n) this.segs = [this.makeSegment(n.itemIdx, n.key, t0, ...n.span)]
+    if (n) this.segs = [this.makeSegment(n, t0)]
     else this.finish()
   }
 
   private finish() {
+    this.settle(this.judging)
     this.finished = true
     this.running = false
     this.cues = []
   }
 
-  private makeSegment(itemIdx: number, key: number, t0: number, secs: number, usedBefore: number, full: boolean, bpm?: number): Segment {
+  private makeSegment({ itemIdx, key, secs, used, full, bpm, round = 1, keyUsed = 0, acc = 0, missed = false, bars = 1 }: Spec, t0: number): Segment {
+    const countBeats = BEATS_PER_BAR * bars
     const b = bpm ?? this.deps.startBpm(this.plan[itemIdx].exerciseId, key)
     const beat = 60 / b
-    const playStart = t0 + BEATS_PER_BAR * beat
+    const playStart = t0 + countBeats * beat
     const playEnd = playStart + secs
-    for (let i = 0; i < BEATS_PER_BAR; i++) this.cues.push({ kind: 'click', time: t0 + i * beat, accent: i === 0 })
+    for (let i = 0; i < countBeats; i++) this.cues.push({ kind: 'click', time: t0 + i * beat, accent: i % BEATS_PER_BAR === 0 })
     for (let s = 5; s >= 1; s--) if (secs > s) this.cues.push({ kind: 'warn', time: playEnd - s })
-    return { itemIdx, key, t0, playStart, playEnd, usedBefore, full, bpm: b, streak: 0, nextRep: playStart, reps: [], mode: this.plan[itemIdx].figure, stage: 0, stageReps: 0, roundStart: playStart, round: 1, closed: false }
+    return { itemIdx, key, t0, playStart, playEnd, usedBefore: used, full, bpm: b, streak: 0, nextRep: playStart, reps: [], mode: this.plan[itemIdx].figure, stage: 0, stageReps: 0, roundStart: playStart, round, closed: false, ended: false, rating: null, keyUsed, acc, missed, countBeats }
   }
 
-  private nextSpec(seg: Segment) {
+  private nextSpec(seg: Segment & { skipped?: boolean }): Spec | null {
     const it = this.plan[seg.itemIdx]
-    const used = seg.usedBefore + seg.playEnd - seg.playStart
+    const played = seg.playEnd - seg.playStart
+    const used = seg.usedBefore + played
     if (it.totalSeconds === null || used < it.totalSeconds - 0.5) {
       const left = it.totalSeconds === null ? NO_LIMIT : it.totalSeconds - used
-      return { itemIdx: seg.itemIdx, key: nextInCircle(seg.key), span: this.span(it, left, used) }
+      const spec = {
+        itemIdx: seg.itemIdx, key: seg.ended ? seg.key : nextInCircle(seg.key), round: seg.ended ? seg.round + 1 : 1,
+        ...this.span(it, left, used, seg.ended ? seg.keyUsed + played : 0),
+      }
+      // Com correção, ou ao mudar de tom na troca manual, vale o BPM de partida da tonalidade.
+      if (this.opts.listen || (it.manual && !seg.ended)) return spec
+      if (seg.skipped) return { ...spec, bpm: seg.bpm, acc: seg.acc + played, missed: seg.missed }
+      const missed = seg.missed || seg.rating === 'missed'
+      const acc = seg.acc + played
+      if (!seg.ended && acc < MINUTE * 0.75) return { ...spec, bpm: seg.bpm, acc, missed, bars: REVIEW_BARS }
+      return { ...spec, bpm: it.raise && !missed ? Math.min(MAX_BPM, seg.bpm + MINUTE_STEP) : seg.bpm, bars: REVIEW_BARS }
     }
     const nx = this.plan[seg.itemIdx + 1]
     if (!nx) return null
-    return { itemIdx: seg.itemIdx + 1, key: nx.key, span: this.span(nx, nx.totalSeconds ?? NO_LIMIT, 0) }
+    return { itemIdx: seg.itemIdx + 1, key: nx.key, ...this.span(nx, nx.totalSeconds ?? NO_LIMIT, 0) }
   }
 
   private repSeconds(seg: Segment, f?: Figure) {
     return (buildExercise(this.plan[seg.itemIdx].exerciseId, seg.key, f).beats * 60) / seg.bpm
   }
 
-  /** Troca manual: no fim da frase mais próximo do tempo da volta, começa outra no mesmo tom. */
-  private nextRound(seg: Segment) {
-    const it = this.plan[seg.itemIdx]
-    if (!it.manual || (seg.mode === 0 && (seg.stage < 2 || !seg.stageReps))) return
+  /** A volta acaba no fim da frase mais próximo da duração dela, depois de passar por todas as figuras. */
+  private roundOver(seg: Segment) {
+    const length = this.roundLength(this.plan[seg.itemIdx])
+    if (length === Infinity || (seg.mode === 0 && (seg.stage < 2 || !seg.stageReps))) return false
     const f = seg.mode === 0 ? FIGURES[seg.stage] : seg.mode
-    if (seg.nextRep <= seg.roundStart + EPS || seg.nextRep - seg.roundStart + this.repSeconds(seg, f) / 2 < it.secondsPerKey - EPS) return
+    return seg.nextRep > seg.roundStart + EPS
+      && seg.nextRep - seg.roundStart + this.repSeconds(seg, f) / 2 >= length - EPS
+  }
+
+  /** Com correção: emenda outra volta no mesmo tom, sem contagem. */
+  private nextRound(seg: Segment) {
+    if (!this.opts.listen || !this.roundOver(seg)) return
     seg.round++
     seg.roundStart = seg.nextRep
     seg.stage = 0
     seg.stageReps = 0
-    if (it.raise && !this.opts.listen && !this.isOpen(seg) && seg.bpm < MAX_BPM) {
-      seg.bpm = Math.min(MAX_BPM, seg.bpm + BPM_STEP)
-      this.bpmUps++
-    }
+  }
+
+  /** Só metrônomo: encerra o trecho aqui; o próximo abre com a contagem em que o músico se avalia. */
+  private endRound(seg: Segment) {
+    // Sobraria um resto curto demais para outra volta: segue até o fim.
+    if (this.opts.listen || seg.playEnd - seg.nextRep < MINUTE / 2 || !this.roundOver(seg)) return false
+    seg.playEnd = seg.nextRep
+    seg.ended = true
+    seg.full = false
+    this.cues = this.cues.filter((q) => q.time < seg.playEnd - EPS)
+    return true
   }
 
   /** Figura da próxima repetição. A progressão divide o tempo da volta em três, sem cortar nem pular etapas. */
   private nextFigure(seg: Segment): Figure | undefined {
     if (seg.mode !== 0) return seg.mode
     const it = this.plan[seg.itemIdx]
-    const total = it.manual ? it.secondsPerKey : seg.playEnd - seg.roundStart
+    const rest = seg.playEnd - seg.roundStart
+    const length = this.roundLength(it)
+    const total = it.manual ? length : rest / Math.max(1, Math.round(rest / length))
     const middle = seg.nextRep - seg.roundStart + this.repSeconds(seg, FIGURES[seg.stage]) / 2
     if (seg.stage < 2 && seg.stageReps > 0 && middle >= (total * (seg.stage + 1)) / 3 - EPS) {
       seg.stage++
@@ -372,10 +471,11 @@ export class SessionEngine {
     seg.reps.push({ start, end, bpm: seg.bpm, steps, partial: steps.length < ex.steps.length, open: this.isOpen(seg), figure, round: seg.round, roundStart: seg.roundStart, wrong: 0, done: false })
     seg.nextRep = end
 
+    const perBeat = ex.perBeat ?? figure ?? 1
     for (let b = 0; b < ex.beats; b++) {
       // O metrônomo bate na mesma figura das notas; o tempo continua mais forte que as subdivisões.
-      for (let k = 0; k < (figure ?? 1); k++) {
-        const time = at(b + k / (figure ?? 1))
+      for (let k = 0; k < perBeat; k++) {
+        const time = at(b + k / perBeat)
         if (inside(time)) this.cues.push({ kind: 'click', time, accent: !k && b % BEATS_PER_BAR === 0, sub: k > 0 })
       }
     }
@@ -397,16 +497,18 @@ export class SessionEngine {
       const horizon = now + REP_AHEAD
       if (seg.nextRep < seg.playEnd - EPS) {
         if (seg.nextRep > horizon) break
+        if (this.endRound(seg)) continue
         this.makeRep(seg)
       } else {
         const t0 = seg.playEnd + this.opts.restSeconds
         const n = this.nextSpec(seg)
         if (!n || t0 > horizon) break
-        this.segs.push(this.makeSegment(n.itemIdx, n.key, t0, ...n.span))
+        this.segs.push(this.makeSegment(n, t0))
       }
     }
 
     for (const s of this.segs) if (heard >= s.playEnd) this.closeSegment(s)
+    if (this.judging && !this.reviewingPast(this.currentSeg(heard)) && this.judging !== this.currentSeg(heard)) this.settle(this.judging)
     while (this.segs.length > 1 && this.segs[1].t0 + 0.5 < heard) this.segs.shift()
     for (const s of this.segs) if (s.reps.length > 3) s.reps.splice(0, s.reps.length - 3)
 
@@ -440,6 +542,7 @@ export class SessionEngine {
   private closeSegment(s: Segment) {
     if (s.closed) return
     s.closed = true
+    if (!this.opts.listen) this.judging = s
     const it = this.plan[s.itemIdx]
     if (s.full) this.deps.onKeyDone(it.exerciseId, nextInCircle(s.key))
   }
@@ -563,11 +666,13 @@ export class SessionEngine {
       : Math.min(secs, Math.max(0, seg.playEnd - heard))
     const played = secs - left
     // Na troca manual o próximo tom é o que virá se o músico pular agora.
-    const nx = this.nextSpec(manual && phase !== 'rest' ? { ...seg, playEnd: seg.playStart + played } : seg)
+    const nx = this.nextSpec(phase === 'rest' ? seg : { ...seg, ended: false, ...(manual && { playEnd: seg.playStart + played }) })
+    const past = this.reviewingPast(seg)
+    const reviewed = past ? this.judging : phase === 'countin' ? null : seg
     // A próxima volta é montada um pouco antes de soar: até lá, a tela mostra a atual.
     const rep = phase === 'play' ? seg.reps.find((r) => heard >= r.start && heard < r.end) ?? null : null
     const ending = rep && rep.round < seg.round ? rep : null
-    const segmentSeconds = manual ? Math.min(this.plan[seg.itemIdx].secondsPerKey, secs) : secs
+    const segmentSeconds = manual ? Math.min(this.roundLength(this.plan[seg.itemIdx]), seg.ended ? Infinity : secs) : secs + seg.keyUsed
     const secondsLeft = manual ? Math.max(0, Math.min(left, segmentSeconds, segmentSeconds - (seg.playStart + played - (ending ?? seg).roundStart))) : left
 
     // Na pausa entre tonalidades a tela já mostra a próxima.
@@ -595,7 +700,7 @@ export class SessionEngine {
     }
 
     let beat = -1
-    if (phase === 'countin' && heard >= seg.t0) beat = Math.floor((heard - seg.t0) / ((seg.playStart - seg.t0) / BEATS_PER_BAR) + EPS)
+    if (phase === 'countin' && heard >= seg.t0) beat = Math.floor((heard - seg.t0) / ((seg.playStart - seg.t0) / seg.countBeats) + EPS) % BEATS_PER_BAR
     else if (rep) beat = Math.floor((heard - rep.start) / (60 / rep.bpm) + EPS) % BEATS_PER_BAR
 
     const item = this.plan[seg.itemIdx]
@@ -609,8 +714,9 @@ export class SessionEngine {
       phase, exerciseId, key: show.key,
       nextKey: nx?.key ?? null,
       nextExerciseId: nx ? this.plan[nx.itemIdx].exerciseId : null,
-      bpm: phase === 'rest' && nx ? this.deps.startBpm(exerciseId, show.key) : follow ? (ending ?? seg).bpm : rep?.bpm ?? seg.bpm,
-      figure, streak: seg.streak, beat, round: manual ? (ending ?? seg).round : 0, secondsLeft, segmentSeconds,
+      bpm: phase === 'rest' && nx ? nx.bpm ?? this.deps.startBpm(exerciseId, show.key) : follow ? (ending ?? seg).bpm : rep?.bpm ?? seg.bpm,
+      figure, streak: seg.streak, beat, round: manual ? (ending ?? seg).round : 0,
+      review: this.opts.listen || !this.running || !reviewed ? null : { key: reviewed.key, bpm: reviewed.bpm, rating: reviewed.rating, past }, secondsLeft, segmentSeconds,
       restLeft: phase === 'rest' && nx ? Math.max(0, seg.playEnd + this.opts.restSeconds - heard) : 0,
       stepStates, targetStep, expected,
       rep: rep ? { start: rep.start, end: rep.end } : null,

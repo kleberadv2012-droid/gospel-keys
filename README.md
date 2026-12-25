@@ -47,12 +47,12 @@ Nos exercícios de **improviso** vale qualquer nota da escala, em qualquer oitav
 Escolha a figura em **Praticar**: semínima (1), colcheias (2), semicolcheias (4) ou **Progressão**, o padrão. A progressão começa em 1 por tempo, passa a 2 e termina em 4, dividindo o tempo de cada tonalidade em três partes, sempre no fim de uma frase.
 
 - Escalas, frases e padrões rítmicos mudam de velocidade: a menor nota passa a valer a figura.
-- Acordes são repetidos 1, 2 ou 4 vezes por tempo; o último termina sustentado.
+- Nos exercícios de acordes, a figura é o ritmo das trocas: 1 acorde por tempo, 2 por tempo e, no fim, os 3 acordes do 2-5-1 num tempo só (tercina). Com 4 acordes ou mais, 4 por tempo. O último fica sustentado até o fim do compasso.
 - O melhor BPM é guardado por figura. Os BPMs antigos foram para colcheias (frases) ou semínima (acordes).
 
 ## No celular
 
-Sem teclado MIDI, o app vira metrônomo + cronômetro + modelo: não corrige e não grava melhor BPM, só o tempo praticado. O BPM muda nos botões -4 e +4, mesmo tocando. No iPhone é sempre assim, porque o Safari não tem Web MIDI.
+Sem teclado MIDI, o app vira metrônomo + cronômetro + modelo: não corrige. A cada minuto tocado, o BPM sobe 10 (dá para desligar em "Velocidade"). Entre as voltas há 2 compassos de contagem para você se avaliar: **Limpa** grava o BPM no histórico, com asterisco; **Errei** segura o BPM. Sem resposta, o BPM sobe e nada é gravado. Os botões -4 e +4 valem para o treino atual. No iPhone é sempre assim, porque o Safari não tem Web MIDI.
 
 O modelo (teclas de cada mão, notas e graus) aparece em todos os exercícios, parado ou tocando.
 
@@ -79,11 +79,11 @@ Em **Meus exercícios**, cole o link do YouTube ou Instagram e salve. O app **n�
 - **BPM de partida:** ao entrar numa tonalidade, o app parte do melhor BPM dela. Sem histórico, usa o BPM inicial do exercício. Dá para desligar em Ajustes.
 - **Cronômetro:** a contagem de 1 compasso e a pausa não gastam o tempo da tonalidade nem o da rotina, e não entram no tempo praticado.
 - **Troca automática de tonalidade:** segue o ciclo de quartas quando o tempo acaba. "Começar em" avança a cada tonalidade completa, para o próximo treino continuar de onde você parou.
-- **Troca manual (padrão nas escalas):** fica no mesmo tom, em voltas emendadas, até você tocar em "Ir para…". Cada volta refaz a progressão 1, 2 e 4. O BPM sobe com 3 repetições limpas ou, sem teclado MIDI, 4 BPM por volta (dá para desligar em "Velocidade"). O tom seguinte começa no BPM inicial ou no seu melhor.
-- **Som:** o app só emite o clique do metrônomo, que bate 1, 2 ou 4 vezes por tempo conforme a figura (o 1 do compasso é o mais agudo; as subdivisões, mais graves e baixas), e o aviso dos 5 segundos finais. Nenhuma nota.
+- **Troca manual (padrão nas escalas):** fica no mesmo tom, em voltas emendadas, até você tocar em "Ir para…". Cada volta refaz a progressão 1, 2 e 4. O BPM sobe com 3 repetições limpas ou, sem teclado MIDI, 10 BPM por minuto. O tom seguinte começa no BPM inicial ou no seu melhor.
+- **Som:** o app só emite o clique do metrônomo, que bate 1, 2, 3 ou 4 vezes por tempo conforme a figura (o 1 do compasso é o mais agudo; as subdivisões, mais graves e baixas), e o aviso dos 5 segundos finais. Nenhuma nota.
 - **Latência:** o horário da nota é comparado com o clique que saiu do alto-falante, usando a latência que o Chrome informa.
 
-Os 51 exercícios de fábrica cabem em 61 teclas (C2 a C7).
+Os 52 exercícios de fábrica cabem em 61 teclas (C2 a C7).
 
 ## Onde ficam os dados
 

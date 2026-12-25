@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { changeBpm, skipKey, startSession, stopSession, togglePause } from '../controller'
-import { CLEAN_REPS_TO_ADVANCE, type Phase, type Snapshot, type Verdict } from '../engine/session'
+import { changeBpm, rateRound, skipKey, startSession, stopSession, togglePause } from '../controller'
+import { CLEAN_REPS_TO_ADVANCE, MINUTE_STEP, type Phase, type Snapshot, type Verdict } from '../engine/session'
 import { clock, secondsLabel, useData, useLive, useMidi, useNarrow } from '../hooks'
 import { buildExercise, exerciseById, themes, type Exercise } from '../music/exercises'
 import { CIRCLE_OF_FOURTHS, keyLabel } from '../music/theory'
@@ -98,7 +98,9 @@ export function PracticeScreen({ selected, onSelect }: { selected: string; onSel
         {snap && snap.totalLeft !== null && active && <RoutineBar snap={snap} />}
         {snap?.phase === 'done' && <Summary snap={snap} />}
 
-        <Panel ex={ex} musicKey={key} snap={active ? snap : null} listen={graded} onBpm={(d) => changeBpm(exId, d)} bpm={active ? snap.bpm : graded ? startBpmFor(data, exId, key) : cfg.bpm} seconds={cfg.secondsPerKey} manual={cfg.manual} raise={cfg.raise && !listen && !ex.open} />
+        <Panel ex={ex} musicKey={key} snap={active ? snap : null} listen={graded} onBpm={(d) => changeBpm(exId, d)} bpm={active ? snap.bpm : graded ? startBpmFor(data, exId, key) : cfg.bpm} seconds={cfg.manual && !listen && cfg.raise ? 60 : cfg.secondsPerKey} manual={cfg.manual} raise={cfg.raise && !listen} />
+
+        {active && !listen && <Review snap={snap} ex={ex} raise={cfg.raise} />}
 
         <FigurePicker exerciseId={exId} mode={cfg.figure} playing={active ? snap.figure : undefined} />
 
@@ -146,7 +148,7 @@ function Panel({ ex, musicKey, snap, bpm, seconds, listen, onBpm, manual, raise 
         </span>
       </div>
       <div className={`cell timer ${ending ? 'ending' : ''}`}>
-        <span className="cap">{snap?.phase === 'play' && snap.round ? `Volta ${snap.round}${raise ? ', depois +4' : ''}` : snap ? PHASE[snap.phase] : manual ? 'Tempo por volta' : 'Tempo por tonalidade'}</span>
+        <span className="cap">{snap?.phase === 'play' && snap.round ? `Volta ${snap.round}${raise ? `, depois +${MINUTE_STEP}` : ''}` : snap ? PHASE[snap.phase] : manual ? 'Tempo por volta' : 'Tempo por tonalidade'}</span>
         <strong className="huge" role="timer">{snap?.phase === 'countin' ? Math.max(1, snap.beat + 1) : clock(left)}</strong>
         <span className="bar-track"><i style={{ width: `${Math.min(1, frac) * 100}%` }} /></span>
       </div>
@@ -157,6 +159,22 @@ function Panel({ ex, musicKey, snap, bpm, seconds, listen, onBpm, manual, raise 
         </span>
         <span className="sub">3 seguidas: +4 BPM{snap && snap.bpmUps > 0 ? ` (subiu ${snap.bpmUps}×)` : ''}</span>
       </div>}
+    </div>
+  )
+}
+
+/** Sem MIDI, quem julga a volta é o músico. */
+function Review({ snap, ex, raise }: { snap: Snapshot; ex: Exercise; raise: boolean }) {
+  const r = snap.review
+  const where = r && `${r.past ? 'A volta que acabou' : 'Esta volta'} (${keyLabel(r.key, ex.mode)}, ${r.bpm} BPM)`
+  return (
+    <div className={`review ${r?.past && !r.rating ? 'ask' : ''}`} role="group" aria-label="Avalie a volta">
+      <p aria-live="polite">{!r ? 'Avalie cada volta aqui.'
+        : r.rating === 'clean' ? `${where}: limpa.`
+        : r.rating === 'missed' ? `${where}: errei.${raise ? ' O BPM não sobe agora.' : ''}`
+        : `${where}: como foi?`}</p>
+      <button disabled={!r} aria-pressed={r?.rating === 'clean'} className="clean" onClick={() => rateRound('clean')}>Limpa</button>
+      <button disabled={!r} aria-pressed={r?.rating === 'missed'} className="missed" onClick={() => rateRound('missed')}>Errei</button>
     </div>
   )
 }
@@ -252,26 +270,26 @@ function ExerciseSetup({ ex, listen }: { ex: Exercise; listen: boolean }) {
   const before4 = ([1, 2] as const).reduce((s, f) => s + (buildExercise(ex.id, cfg.key, f).beats * 60) / (listen && !ex.open ? start : cfg.bpm), 0)
   return (
     <div className="setup">
-      <p className="hint">{ex.hint}{listen ? '' : ' Sem teclado MIDI ligado, o app marca o tempo e mostra o modelo, mas não corrige nem grava melhor BPM.'}{listen && ex.open ? ' Aqui o app só confere se a nota está na escala: não há melhor BPM.' : ''}</p>
+      <p className="hint">{ex.hint}{listen ? '' : ' Sem teclado MIDI ligado, o app marca o tempo e mostra o modelo, mas não corrige. Você avalia cada volta na contagem: “Limpa” grava o BPM no histórico, “Errei” segura o BPM.'}{listen && ex.open ? ' Aqui o app só confere se a nota está na escala: não há melhor BPM.' : ''}</p>
       {!cfg.manual && cfg.figure === 0 && before4 >= cfg.secondsPerKey && <p className="hint warn">Neste BPM, {secondsLabel(cfg.secondsPerKey)} por tonalidade não chega às 4 notas por tempo. Aumente o tempo ou o BPM.</p>}
       <div className="fields">
         <label>BPM inicial
           <NumberField value={cfg.bpm} min={30} max={240} onChange={(bpm) => updateExercise(ex.id, { bpm })} />
         </label>
-        <label>Tempo por {cfg.manual ? 'volta' : 'tonalidade'}
+        {(!cfg.manual || listen || !cfg.raise) && <label>Tempo por {cfg.manual ? 'volta' : 'tonalidade'}
           <select value={cfg.secondsPerKey} onChange={(e) => updateExercise(ex.id, { secondsPerKey: Number(e.target.value) })}>
             {SECONDS_OPTIONS.map((s) => <option key={s} value={s}>{secondsLabel(s)}</option>)}
           </select>
-        </label>
+        </label>}
         <label>Trocar de tonalidade
           <select value={cfg.manual ? 'manual' : 'auto'} onChange={(e) => updateExercise(ex.id, { manual: e.target.value === 'manual' })}>
             <option value="manual">Manual</option>
             <option value="auto">Automática</option>
           </select>
         </label>
-        {cfg.manual && !listen && !ex.open && <label>Velocidade
+        {!listen && <label>Velocidade
           <select value={cfg.raise ? 'up' : 'same'} onChange={(e) => updateExercise(ex.id, { raise: e.target.value === 'up' })}>
-            <option value="up">+4 BPM a cada volta</option>
+            <option value="up">+{MINUTE_STEP} por minuto</option>
             <option value="same">Não subir sozinha</option>
           </select>
         </label>}
@@ -281,7 +299,7 @@ function ExerciseSetup({ ex, listen }: { ex: Exercise; listen: boolean }) {
           </select>
         </label>
       </div>
-      {cfg.manual && <p className="hint">Você fica na mesma tonalidade até tocar em “Ir para…”. {ex.open ? '' : listen ? 'O BPM sobe 4 a cada 3 repetições limpas.' : cfg.raise ? 'A cada volta o BPM sobe 4.' : ''}</p>}
+      {cfg.manual && <p className="hint">Você fica na mesma tonalidade até tocar em “Ir para…”. {!listen ? (cfg.raise ? 'Cada volta dura cerca de 1 minuto.' : '') : ex.open ? '' : 'O BPM sobe 4 a cada 3 repetições limpas.'}</p>}
       {listen && start !== cfg.bpm && <p className="hint">Nesta tonalidade você parte de {start} BPM, seu melhor nesta figura, e não do BPM inicial. Dá para mudar isso em Ajustes.</p>}
     </div>
   )

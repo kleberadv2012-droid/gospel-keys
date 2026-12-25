@@ -1,5 +1,5 @@
 import * as audio from './audio/audio'
-import { MAX_BPM, SessionEngine, type PlanItem, type Snapshot } from './engine/session'
+import { MAX_BPM, SessionEngine, type PlanItem, type Rating, type Snapshot } from './engine/session'
 import type { FigureMode } from './music/figures'
 import { connectMidi, getMidiState } from './midi/midi'
 import {
@@ -103,6 +103,7 @@ export async function startSession(plan: PlanItem[]) {
     out: audio.sessionOut,
     startBpm: (id, key) => (listening ? startBpmFor(getData(), id, key) : configOf(getData(), id).bpm),
     onBest: recordBest,
+    onSelfBest: (id, key, bpm, figure) => recordBest(id, key, bpm, figure, true),
     onPractice: (id, s) => pending.set(id, (pending.get(id) ?? 0) + s),
     onKeyDone: (id, key) => updateExercise(id, { key }),
   })
@@ -113,13 +114,19 @@ export async function startSession(plan: PlanItem[]) {
   set({ snapshot: engine.snapshot(), error: null, listening, free: new Set() })
 }
 
-/** Só no modo metrônomo: muda e guarda o BPM do exercício. Na troca manual o BPM sobe durante o treino, então vale só para ele. */
+/** Só no modo metrônomo. Tocando, vale só para o treino atual, porque ali o BPM sobe sozinho; parado, muda o BPM inicial. */
 export function changeBpm(exerciseId: string, delta: number) {
   const cfg = configOf(getData(), exerciseId)
-  const session = engine?.isRunning && cfg.manual
+  const session = engine?.isRunning
   const bpm = Math.min(Math.min(240, MAX_BPM), Math.max(30, (session ? engine!.snapshot().bpm : cfg.bpm) + delta))
   if (!session) updateExercise(exerciseId, { bpm })
   if (engine?.isRunning) { engine.setBpm(bpm); set({ snapshot: engine.snapshot() }) }
+}
+
+export function rateRound(rating: Rating) {
+  if (!engine) return
+  engine.rate(rating)
+  set({ snapshot: engine.snapshot() })
 }
 
 export function changeFigure(exerciseId: string, figure: FigureMode) {
